@@ -356,7 +356,7 @@ pub fn start(app: &AppHandle, state: &Arc<AppState>, game_id: &str) -> Result<()
     let view = {
         let mut store = state.store.lock().unwrap();
         let local = art::LocalArt::load(Path::new(&store.library_dir()));
-        let view = store.view(&game, local.cover(&game.id, &game.title), local.hero(&game.id, &game.title));
+        let view = local.view(&store, &game);
         store.meta.entry(game.id.clone()).or_default().last_played = now_secs();
         let _ = store.save();
         view
@@ -365,7 +365,7 @@ pub fn start(app: &AppHandle, state: &Arc<AppState>, game_id: &str) -> Result<()
     let new_session = Session {
         game_id: game.id.clone(),
         title: game.title.clone(),
-        art: view.art,
+        art: view.square.or(view.art),
         hero: view.hero,
         target,
         tracker: Tracker::new(Instant::now()),

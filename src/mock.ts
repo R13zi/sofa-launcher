@@ -9,6 +9,13 @@ const TEST_BANNER = `data:image/svg+xml,${encodeURIComponent(
   '<circle cx="960" cy="310" r="220" fill="#e8d9a8"/></svg>',
 )}`;
 
+/** Capa de teste: degradê com um círculo no centro, para mostrar o recorte. */
+const testCover = (i: number, w: number, h: number) => `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(${i * 47},70%,55%)"/>` +
+  `<stop offset="1" stop-color="hsl(${i * 47 + 60},60%,25%)"/></linearGradient><rect width="${w}" height="${h}" fill="url(#g)"/>` +
+  `<circle cx="${w / 2}" cy="${h / 2}" r="${w / 4}" fill="#fff" opacity=".7"/></svg>`,
+)}`;
+
 const games = [
   ["steam:70", "Half-Life", "steam"],
   ["steam:730", "Counter-Strike 2", "steam"],
@@ -18,9 +25,16 @@ const games = [
   ["emu:cemu:mk8", "Mario Kart 8", "cemu"],
   ["emu:dolphin:ww", "Wind Waker", "dolphin"],
   ["manual:dusklight", "Dusklight", "manual"],
+  ["steam:620", "Portal 2", "steam"],
+  ["epic:rl", "Rocket League", "epic"],
+  ["steam:413150", "Stardew Valley", "steam"],
+  ["steam:367520", "Hollow Knight", "steam"],
+  ["emu:dolphin:smg", "Super Mario Galaxy", "dolphin"],
+  ["emu:cemu:dk", "Donkey Kong Country: Tropical Freeze", "cemu"],
+  ["steam:504230", "Celeste", "steam"],
 ].map(([id, title, source], i) => ({
-  id, title, source, art: null, hero: (i < 3 ? TEST_BANNER : null) as string | null, custom_hero: null as string | null, favorite: i === 0, hidden: false,
-  last_played: i < 3 ? 1000 - i : 0, playtime_secs: i === 0 ? 5400 : 0, launch_file: null as string | null, borderless: false,
+  id, title, source, art: i % 5 === 4 ? null : testCover(i, 600, 900), square: i % 5 === 1 || i % 5 === 4 ? null : testCover(i, 512, 512), hero: (i < 3 ? TEST_BANNER : null) as string | null, custom_hero: null as string | null, favorite: i === 0, hidden: false,
+  last_played: i < 7 ? Math.floor(Date.now() / 1000) - i * 9 * 86400 : 0, playtime_secs: i < 7 ? 5400 * (i + 1) : 0, launch_file: null as string | null, borderless: false,
   update: (source === "steam" ? { state: i === 1 ? "pending" : "up_to_date" } : source === "epic" ? { state: "version", version: "1.0.4" } : null) as UpdateState | null,
 }));
 
@@ -85,7 +99,7 @@ function setSession(next: typeof session): void {
 export function mockInvoke(command: string, args: Record<string, unknown>): unknown {
   console.debug("[mock]", command, args);
   switch (command) {
-    case "library_list": return games;
+    case "library_list": return games.map((g) => ({ ...g }));
     case "emulators_list": return emulators;
     case "session_info": return session;
     case "launch_game": {
@@ -231,7 +245,7 @@ export function mockInvoke(command: string, args: Record<string, unknown>): unkn
     case "steam_install":
       return new Promise((resolve) => setTimeout(() => {
         games.push({
-          id: `steam:${args.appid}`, title: args.name as string, source: "steam", art: null, hero: null, custom_hero: null, favorite: false,
+          id: `steam:${args.appid}`, title: args.name as string, source: "steam", art: null, square: null, hero: null, custom_hero: null, favorite: false,
           hidden: false, last_played: 0, playtime_secs: 0, launch_file: null, borderless: false, update: { state: "installing", done: GB, total: 8 * GB },
         });
         mockEmit("library-changed");

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { call, on } from "../api";
 import { openMenu, showError } from "../components/Dialog";
-import { Hints } from "../components/Hints";
+import { Screen } from "../components/Screen";
 import { nav, useActions } from "../nav";
 import { formatBytes } from "./importFormat";
 
@@ -42,19 +42,15 @@ function Installing() {
   const percent = progress?.total ? Math.min(100, (progress.done / progress.total) * 100) : 0;
   const finished = progress?.total ? progress.done >= progress.total : false;
   return (
-    <>
-      <div class="top-bar"><h1>Atualizando o Sofa</h1></div>
-      <div class="session-screen">
-        <h2>{finished ? "Instalando… o Sofa vai reabrir sozinho." : "Baixando a atualização…"}</h2>
-        <div class="progress-track"><div class="progress-fill" style={{ width: `${percent}%` }} /></div>
-        {progress && (
-          <p class="muted">
-            {formatBytes(progress.done)}{progress.total ? ` de ${formatBytes(progress.total)}` : ""}
-          </p>
-        )}
-      </div>
-      <Hints items={[]} />
-    </>
+    <Screen title="Atualizando o Sofa" hints={[]} center>
+      <h2>{finished ? "Instalando… o Sofa vai reabrir sozinho." : "Baixando a atualização…"}</h2>
+      <div class="progress-track"><div class="progress-fill" style={{ width: `${percent}%` }} /></div>
+      {progress && (
+        <p class="muted">
+          {formatBytes(progress.done)}{progress.total ? ` de ${formatBytes(progress.total)}` : ""}
+        </p>
+      )}
+    </Screen>
   );
 }
 

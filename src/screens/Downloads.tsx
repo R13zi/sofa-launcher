@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
-import { artUrl, call, Download, sourceLabel } from "../api";
+import { call, Download, sourceLabel } from "../api";
 import { MenuItem, openMenu, showError } from "../components/Dialog";
-import { Hints } from "../components/Hints";
+import { MosaicIcon } from "../components/Icons";
+import { Row, Screen, Thumb } from "../components/Screen";
 import { nav } from "../nav";
 import {
   Completed, describeDownload, driveLabel, finished, fraction, Problem, problemOf, ProgressTracker, sameDay,
@@ -68,17 +69,16 @@ function DownloadRow({ d, problem, speed, autofocus, onChanged }: {
 }) {
   const part = fraction(d);
   const queued = d.status === "queued";
-  const cover = artUrl(d.art);
   return (
     <button
-      class={`download ${problem ? "attention" : ""}`}
+      class={`row with-thumb download ${problem ? "attention" : ""}`}
       data-autofocus={autofocus ? "" : undefined}
       onClick={() => openOptions(d, problem, onChanged)}
     >
-      <span class="download-cover">{cover && <img src={cover} alt="" />}</span>
-      <span class="download-body">
+      <Thumb images={[d.art]} title={d.title} />
+      <span class="row-text">
         <span class="download-head">
-          <span class="download-title">{d.title}</span>
+          <span class="row-label">{d.title}</span>
           <span class="download-state">
             {problem?.kind === "no_space" ? "Parado · falta espaço"
               : problem?.kind === "stalled" ? "Parado"
@@ -91,7 +91,7 @@ function DownloadRow({ d, problem, speed, autofocus, onChanged }: {
             <span style={{ width: `${(part ?? 0.3) * 100}%` }} />
           </span>
         )}
-        <span class="detail">{describeDownload(d, speed, problem)}</span>
+        <span class="row-help">{describeDownload(d, speed, problem)}</span>
       </span>
     </button>
   );
@@ -147,7 +147,7 @@ export function Downloads() {
   ].filter(Boolean).join(" · ");
 
   const section = (title: string, group: typeof rows) => group.length > 0 && (
-    <section class="downloads-group">
+    <section class="rows-group">
       <h2>{title}</h2>
       {group.map((r) => (
         <DownloadRow key={r.d.id} d={r.d} problem={r.problem} speed={r.speed} autofocus={r.d.id === firstId} onChanged={reload} />
@@ -155,40 +155,42 @@ export function Downloads() {
     </section>
   );
 
+  const idle = list !== null && list.length === 0 && completed.length === 0;
+  const waiting = list === null || idle;
   return (
-    <>
-      <div class="top-bar downloads-top">
-        <div>
-          <h1>Downloads</h1>
-          {list !== null && <span class="muted">{summary || "Nada baixando agora"}</span>}
-        </div>
-      </div>
-      <div class="scroll list downloads">
-        {list === null && <p class="muted">Lendo os downloads da Steam e da Epic…</p>}
-        {section("Baixando agora", active)}
-        {section("Precisa de atenção", attention)}
-        {section("Na fila", queued)}
-        {completed.length > 0 && (
-          <section class="downloads-group">
-            <h2>Concluídos hoje</h2>
-            {completed.map((c, i) => (
-              <button
-                key={c.id}
-                data-autofocus={!firstId && i === 0 ? "" : undefined}
-                onClick={() => nav.push(<GameDetail gameId={c.id} />)}
-              >
-                <span>{c.title}</span>
-                <span class="detail done">Concluído às {clock(c.at)}</span>
-              </button>
-            ))}
-          </section>
-        )}
-        {list !== null && list.length === 0 && completed.length === 0 && (
-          <p class="muted">Quando a Steam ou a Epic estiverem baixando um jogo ou uma atualização, o progresso aparece aqui.</p>
-        )}
-      </div>
-      <Hints items={[["confirm", "Opções"], ["back", "Voltar"]]} />
-    </>
+    <Screen
+      title="Downloads"
+      note={list !== null && !idle ? summary || "Nada baixando agora" : undefined}
+      hints={waiting ? [["back", "Voltar"]] : [["confirm", "Opções"], ["back", "Voltar"]]}
+      center={waiting}
+    >
+      {list === null && <p class="muted">Lendo os downloads da Steam e da Epic…</p>}
+      {idle && (
+        <>
+          <span class="system-icon"><MosaicIcon name="install" /></span>
+          <h2>Nada baixando agora</h2>
+          <p class="muted">Quando a Steam ou a Epic baixarem um jogo ou uma atualização, o progresso aparece aqui.</p>
+        </>
+      )}
+      {section("Baixando agora", active)}
+      {section("Precisa de atenção", attention)}
+      {section("Na fila", queued)}
+      {!waiting && completed.length > 0 && (
+        <section class="rows-group">
+          <h2>Concluídos hoje</h2>
+          {completed.map((c, i) => (
+            <Row
+              key={c.id}
+              icon="check"
+              label={c.title}
+              value={`Às ${clock(c.at)}`}
+              autofocus={!firstId && i === 0}
+              onClick={() => nav.push(<GameDetail gameId={c.id} />)}
+            />
+          ))}
+        </section>
+      )}
+    </Screen>
   );
 }
 

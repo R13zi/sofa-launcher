@@ -1,7 +1,8 @@
 //! Capas: cache local e download pelo SteamGridDB.
 
-use crate::library::data_dir;
+use crate::library::{data_dir, GameView, Store};
 use crate::providers::emulator::clean_title;
+use crate::providers::Game;
 use crate::AppState;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -26,22 +27,28 @@ pub fn file_stem(game_id: &str) -> String {
     format!("{hash:016x}")
 }
 
-pub fn cached(game_id: &str) -> Option<String> {
+fn cached_file(game_id: &str, suffix: &str) -> Option<String> {
     let stem = file_stem(game_id);
-    ["jpg", "png", "webp"].iter().map(|ext| art_dir().join(format!("{stem}.{ext}"))).find(|p| p.exists()).map(|p| p.to_string_lossy().into_owned())
+    ["jpg", "png", "webp"]
+        .iter()
+        .map(|ext| art_dir().join(format!("{stem}{suffix}.{ext}")))
+        .find(|p| p.exists())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+pub fn cached(game_id: &str) -> Option<String> {
+    cached_file(game_id, "")
 }
 
 const HERO_SUFFIX: &str = "-hero";
 
 /// Banner baixado: fica ao lado da capa, com outro nome.
 pub fn cached_hero(game_id: &str) -> Option<String> {
-    let stem = file_stem(game_id);
-    ["jpg", "png", "webp"]
-        .iter()
-        .map(|ext| art_dir().join(format!("{stem}{HERO_SUFFIX}.{ext}")))
-        .find(|p| p.exists())
-        .map(|p| p.to_string_lossy().into_owned())
+    cached_file(game_id, HERO_SUFFIX)
 }
+
+/// Capa quadrada baixada, para os blocos da tela inicial.
+const SQUARE_SUFFIX: &str = "-square";
 
 /// Pasta da biblioteca com as capas importadas de `sofa\dump\capas`.
 pub const COVERS_DIR: &str = "capas";
@@ -183,6 +190,18 @@ impl LocalArt {
     pub fn hero(&self, game_id: &str, title: &str) -> Option<String> {
         local_hero(game_id, title, &self.banners)
     }
+    /// Uma capa escolhida ou importada pelo usuário vale mais do que a quadrada baixada.
+    fn square_allowed(&self, title: &str, chosen: bool) -> bool {
+        !chosen && !self.covers.contains_key(&cover_key(title))
+    }
+    /// O jogo como as telas o veem, com todas as imagens.
+    pub fn view(&self, store: &Store, game: &Game) -> GameView {
+        let mut view = store.view(game, self.cover(&game.id, &game.title), self.hero(&game.id, &game.title));
+        if self.square_allowed(&game.title, store.has_chosen_art(&game.id)) {
+            view.square = cached_file(&game.id, SQUARE_SUFFIX);
+        }
+        view
+    }
 }
 
 fn get_json(url: &str, key: &str) -> Result<serde_json::Value, String> {
@@ -211,6 +230,7 @@ fn percent_encode(text: &str) -> String {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum ArtKind {
     Cover,
+    Square,
     Hero,
 }
 
@@ -219,12 +239,14 @@ impl ArtKind {
     fn path(self, platform: &str, id: &str) -> String {
         match self {
             ArtKind::Cover => format!("{API}/grids/{platform}/{id}?dimensions=600x900,660x930"),
+            ArtKind::Square => format!("{API}/grids/{platform}/{id}?dimensions=512x512,1024x1024"),
             ArtKind::Hero => format!("{API}/heroes/{platform}/{id}"),
         }
     }
     fn file_suffix(self) -> &'static str {
         match self {
             ArtKind::Cover => "",
+            ArtKind::Square => SQUARE_SUFFIX,
             ArtKind::Hero => HERO_SUFFIX,
         }
     }
@@ -278,9 +300,12 @@ pub fn fetch_missing(app: AppHandle, state: Arc<AppState>) {
             let games = state.games.lock().unwrap();
             let mut list = vec![];
             for g in games.iter() {
-                let view = store.view(g, local.cover(&g.id, &g.title), local.hero(&g.id, &g.title));
+                let view = local.view(&store, g);
                 if view.art.is_none() {
                     list.push((g.id.clone(), g.title.clone(), ArtKind::Cover));
+                }
+                if view.square.is_none() && local.square_allowed(&g.title, store.has_chosen_art(&g.id)) {
+                    list.push((g.id.clone(), g.title.clone(), ArtKind::Square));
                 }
                 if view.hero.is_none() {
                     list.push((g.id.clone(), g.title.clone(), ArtKind::Hero));
@@ -380,8 +405,20 @@ mod tests {
         assert!(ArtKind::Cover.path("steam", "70").contains("/grids/steam/70?dimensions="));
         assert!(ArtKind::Hero.path("steam", "70").ends_with("/heroes/steam/70"));
         assert!(ArtKind::Hero.path("game", "9").ends_with("/heroes/game/9"));
+        assert!(ArtKind::Square.path("steam", "70").ends_with("/grids/steam/70?dimensions=512x512,1024x1024"));
+        assert_eq!(ArtKind::Square.file_suffix(), SQUARE_SUFFIX);
         assert_eq!(ArtKind::Cover.file_suffix(), "");
         assert_eq!(ArtKind::Hero.file_suffix(), HERO_SUFFIX);
+    }
+
+    #[test]
+    fn capa_do_usuario_vale_mais_que_a_quadrada() {
+        let mut covers = HashMap::new();
+        covers.insert(cover_key("Dusklight"), "Dusklight.png".to_string());
+        let local = LocalArt { covers, banners: HashMap::new() };
+        assert!(local.square_allowed("Half-Life", false));
+        assert!(!local.square_allowed("Half-Life", true), "capa escolhida nos detalhes");
+        assert!(!local.square_allowed("DUSKLIGHT", false), "capa importada");
     }
 
     #[test]

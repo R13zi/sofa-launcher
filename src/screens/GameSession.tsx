@@ -1,11 +1,10 @@
 import { call, SessionInfo } from "../api";
 import { showError } from "../components/Dialog";
-import { HeroArt } from "../components/HeroArt";
 import { Hints } from "../components/Hints";
+import { TileArt } from "../components/Tile";
 import { useActions } from "../nav";
-import { titleClass } from "./Home";
-import { openQuickMenu } from "./QuickMenu";
 import { useUpdateStatus } from "./GameDetail";
+import { openQuickMenu } from "./QuickMenu";
 import { describeUpdate, updateProgress } from "./updateFormat";
 
 /**
@@ -32,20 +31,18 @@ export function GameSession({ session }: { session: SessionInfo }) {
   );
 
   return (
-    <div class="session-full">
-      <HeroArt hero={session.hero} art={session.art} />
-      <div class="session-info">
-        <span class="home-meta">{updating ? describeUpdate(update) : launching ? "Iniciando" : "Jogando agora"}</span>
-        <h1 class={titleClass(session.title)}>{session.title}</h1>
-        {launching ? (
-          <div class={`session-bar ${progress !== null ? "determinate" : ""}`} aria-hidden="true">
-            <span style={progress !== null ? { width: `${progress * 100}%` } : undefined} />
-          </div>
-        ) : (
-          <p class="muted">Segure os dois analógicos pressionados (L3 + R3) para abrir o menu</p>
-        )}
-      </div>
-      <Hints items={launching ? [["back", "Cancelar"]] : [["confirm", "Voltar ao jogo"], ["menu", "Menu"]]} />
+    <div class="stage session">
+      <div class="session-cover"><TileArt images={[session.art, session.hero]} title={session.title} eager /></div>
+      <span class="session-state">{updating ? describeUpdate(update) : launching ? "Abrindo" : "Jogando agora"}</span>
+      <h1>{session.title}</h1>
+      {launching ? (
+        <div class={`session-bar ${progress !== null ? "determinate" : ""}`} aria-hidden="true">
+          <span style={progress !== null ? { width: `${progress * 100}%` } : undefined} />
+        </div>
+      ) : (
+        <p class="muted">Segure os dois analógicos pressionados (L3 + R3) para abrir o menu</p>
+      )}
+      <Hints pill items={launching ? [["back", "Cancelar"]] : [["confirm", "Voltar ao jogo"], ["menu", "Menu"]]} />
     </div>
   );
 }

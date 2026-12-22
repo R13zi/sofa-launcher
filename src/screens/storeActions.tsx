@@ -97,7 +97,8 @@ async function installSteam(game: Installable, onDone: () => void): Promise<void
       return;
     }
     openMenu("Instalar em qual disco?", targets.map((target) => ({
-      label: `${driveName(target.path)} · ${formatSize(target.free)} livres${fitsIn(size, target.free) ? "" : " · não cabe"}`,
+      label: `Disco ${driveName(target.path)}`,
+      detail: () => `${formatSize(target.free)} livres${fitsIn(size, target.free) ? "" : " · não cabe"}`,
       onClick: () => choose(target),
     })), sizeText(size));
   };

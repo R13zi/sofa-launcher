@@ -159,7 +159,7 @@ pub fn show_toast(app: &AppHandle, hash: &str) {
         .resizable(false)
         .focused(false)
         .visible(false)
-        .background_color(tauri::window::Color(42, 33, 24, 255))
+        .background_color(tauri::window::Color(26, 34, 80, 255))
         .build()
     else {
         return;

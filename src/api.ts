@@ -7,6 +7,8 @@ export interface GameView {
   title: string;
   source: string;
   art: string | null;
+  /** Capa quadrada baixada; sem ela, os blocos recortam `art`. */
+  square: string | null;
   hero: string | null;
   custom_hero: string | null;
   favorite: boolean;

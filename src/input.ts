@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { on } from "./api";
 import { actionForKey, allowsRepeat, CURSOR_HIDE_MS, movedEnough } from "./inputMode";
-import { Action, dispatchAction } from "./nav";
+import { Action, dispatchAction, withFeedback } from "./nav";
 
 export type Family = "xbox" | "nintendo" | "generic" | "keyboard";
 export type InputMode = "pad" | "pc";
@@ -94,6 +94,15 @@ function startPcInput(): void {
       dispatchAction("back");
     }
   });
+
+  // Cliques do mouse têm os mesmos sons do controle, que já passa por `dispatchAction`.
+  window.addEventListener("click", (e) => {
+    const button = (e.target as Element).closest?.<HTMLButtonElement>("[data-layer] button");
+    if (!e.isTrusted || !button || button.disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    withFeedback("confirm", () => button.click());
+  }, true);
 
   window.addEventListener("contextmenu", (e) => {
     e.preventDefault();

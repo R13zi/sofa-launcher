@@ -46,7 +46,7 @@ function FileBrowser({ title, exts = [], pickDir, onPick }: Props) {
   });
 
   return (
-    <div class="dialog" style={{ width: "70vw", height: "85vh" }}>
+    <div class="dialog browser">
       <h1>{title}</h1>
       <p class="muted">{current ?? "Escolha um local"}</p>
       {error && <p class="error">Não foi possível abrir esta pasta: {error}</p>}

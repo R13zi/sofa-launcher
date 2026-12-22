@@ -1,67 +1,31 @@
-import { useEffect, useState } from "preact/hooks";
-import { artUrl, call, formatPlaytime, GameView, InstallList, on, sourceLabel } from "../api";
-import { BatteryIndicator } from "../components/Battery";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { call, Download, formatPlaytime, GameView, InstallList, on, sourceLabel } from "../api";
 import { showError } from "../components/Dialog";
-import { HeroArt } from "../components/HeroArt";
 import { Hints } from "../components/Hints";
-import { isCursorVisible } from "../input";
+import { MosaicIcon } from "../components/Icons";
+import { blockPlace, Tile, TileArt, u } from "../components/Tile";
+import { TopBar } from "../components/TopBar";
 import { openKeyboard } from "../components/VirtualKeyboard";
 import { afterRender, focusFirst, moveFocus, nav, useActions } from "../nav";
+import { playSound } from "../sound";
+import { openDownloads } from "./Downloads";
+import { fraction } from "./downloadsFormat";
 import { GameDetail } from "./GameDetail";
-import { buildTabs, cycleTab, favoriteGames, filterGames, INSTALL_TAB, InstallAction, InstallEntry, installEntries, recentGames } from "./library";
+import { openImport } from "./ImportScreen";
+import { buildTabs, cycleTab, filterGames, INSTALL_TAB, InstallEntry, installEntries } from "./library";
+import { Block, emptyCells, entryBlock, mosaic, SystemId } from "./mosaic";
 import { openQuickMenu } from "./QuickMenu";
 import { installGame, steamKeyPrompt } from "./storeActions";
 import { isInstalling, needsUpdate } from "./updateFormat";
 
-function GameCard({ game, autofocus, onSelect }: { game: GameView; autofocus?: boolean; onSelect: () => void }) {
-  const [broken, setBroken] = useState(false);
-  const src = broken ? null : artUrl(game.art);
-  return (
-    <button
-      class={`card ${src ? "" : "no-art"}`}
-      data-autofocus={autofocus ? "" : undefined}
-      data-game-id={game.id}
-      onFocus={onSelect}
-      onMouseEnter={() => {
-        if (isCursorVisible()) onSelect();
-      }}
-      onClick={() => nav.push(<GameDetail gameId={game.id} />)}
-    >
-      {src && <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />}
-      {game.favorite && <span class="badge">★</span>}
-      {needsUpdate(game.update) && <span class="badge update" title="Atualização pendente">↓</span>}
-      <span class="name">{game.title}</span>
-    </button>
-  );
+/** A tela do jogo troca de aba por aqui: fecha e avisa o Início. */
+const TAB_EVENT = "sofa-tab";
+export function leaveToTab(target: string | 1 | -1): void {
+  nav.reset();
+  window.dispatchEvent(new CustomEvent(TAB_EVENT, { detail: target }));
 }
 
-const ENTRY_LABELS: Record<InstallAction, string> = {
-  "install": "Instalar",
-  "steam-key": "Digitar a chave",
-  "steam-retry": "Tentar de novo",
-  "epic-library": "Abrir a Epic",
-};
-
-function InstallCard({ entry, autofocus, onSelect, onRun }: { entry: InstallEntry; autofocus?: boolean; onSelect: () => void; onRun: () => void }) {
-  const [broken, setBroken] = useState(false);
-  const src = broken ? null : artUrl(entry.art);
-  return (
-    <button
-      class={`card ${src ? "" : "no-art"} ${entry.action === "install" ? "" : "action-card"}`}
-      data-autofocus={autofocus ? "" : undefined}
-      data-game-id={entry.id}
-      onFocus={onSelect}
-      onMouseEnter={() => {
-        if (isCursorVisible()) onSelect();
-      }}
-      onClick={onRun}
-    >
-      {src && <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} />}
-      {entry.action === "install" && <span class="badge install" title="Não instalado">↓</span>}
-      <span class="name">{entry.title}</span>
-    </button>
-  );
-}
+const DOWNLOADS_POLL_MS = 10_000;
 
 export function useLibrary(): GameView[] | null {
   const [games, setGames] = useState<GameView[] | null>(null);
@@ -70,65 +34,90 @@ export function useLibrary(): GameView[] | null {
     void load();
     void on("library-changed", load);
     window.addEventListener("sofa-library-changed", load);
+    return () => window.removeEventListener("sofa-library-changed", load);
   }, []);
   return games;
 }
 
-/** Títulos longos não cabem na arte em tamanho cheio. */
-export const titleClass = (title: string) => (title.length > 18 ? "display home-title long" : "display home-title");
+function useDownloads(): Download[] {
+  const [list, setList] = useState<Download[]>([]);
+  useEffect(() => {
+    const load = () => void call<Download[]>("downloads").then(setList).catch(() => {});
+    load();
+    const timer = setInterval(load, DOWNLOADS_POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return list;
+}
 
-const inHeroActions = () => !!(document.activeElement as HTMLElement | null)?.closest(".home-actions");
+const focusedTile = () => (document.activeElement as HTMLElement | null)?.dataset?.tile ?? null;
 
-function moveWithinHero(direction: "left" | "right"): void {
-  if (!inHeroActions()) {
-    moveFocus(direction);
-    return;
-  }
-  const buttons = Array.from(document.querySelectorAll<HTMLElement>("[data-layer] .home-actions button"));
-  const index = buttons.indexOf(document.activeElement as HTMLElement) + (direction === "right" ? 1 : -1);
-  buttons[index]?.focus();
+function GameTile({ game, block, autofocus, onSelect }: { game: GameView; block?: Block; autofocus?: boolean; onSelect: () => void }) {
+  // Nos blocos largos o banner preenche melhor; nos quadrados, a capa.
+  const wide = !!block && block.w > block.h;
+  return (
+    <Tile
+      id={game.id}
+      label={game.title}
+      place={block && blockPlace(block.col, block.row, block.w, block.h)}
+      autofocus={autofocus}
+      onSelect={onSelect}
+      onOpen={(tile) => nav.push(<GameDetail gameId={game.id} initial={game} from={tile.getBoundingClientRect()} />)}
+    >
+      <span class="tile-art">
+        <TileArt images={wide ? [game.hero, game.square, game.art] : [game.square, game.art]} title={game.title} eager={!!block} />
+        {block?.chip === "old" && <span class="chip old">Faz um tempo…</span>}
+        {block?.chip === "continue" && <span class="chip go"><span class="chip-play"><MosaicIcon name="play" /></span>Continuar</span>}
+        {(needsUpdate(game.update) || game.favorite) && (
+          <span class="tile-badges">
+            {needsUpdate(game.update) && <span title="Atualização pendente"><MosaicIcon name="install" /></span>}
+            {game.favorite && <span title="Favorito"><MosaicIcon name="starOn" /></span>}
+          </span>
+        )}
+      </span>
+    </Tile>
+  );
+}
+
+const SYSTEM: Record<SystemId, { name: string; icon: "install" | "bag" | "import"; note: string }> = {
+  downloads: { name: "Downloads", icon: "install", note: "Nada baixando agora" },
+  install: { name: "Instalar", icon: "bag", note: "Jogos da sua conta" },
+  import: { name: "Importar", icon: "import", note: "SSD ou pendrive" },
+};
+
+function downloadsNote(list: Download[]): string {
+  const active = list.filter((d) => d.status === "active");
+  if (active.length === 0) return list.length > 0 ? `${list.length} na fila` : SYSTEM.downloads.note;
+  const part = fraction(active[0]);
+  return `${active.length} baixando${part !== null ? ` · ${active[0].title} ${Math.floor(part * 100)}%` : ""}`;
 }
 
 export function Home() {
   const games = useLibrary();
+  const downloads = useDownloads();
   const [tab, setTab] = useState("home");
+  const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** De onde a tela entra ao trocar de aba ou página. */
+  const [side, setSide] = useState(0);
+  const remembered = useRef<Record<string, string>>({});
+  const entering = useRef<{ top: number; delta: 1 | -1 } | null>(null);
+  const view = useRef<HTMLDivElement>(null);
+
   const list = games ?? [];
   const tabs = buildTabs(list);
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "home";
-
-  const switchTab = (delta: number) => {
-    setQuery("");
-    setTab(cycleTab(tabs, activeTab, delta));
-  };
-
-  // Lê o foco diretamente: o evento de foco não dispara com a janela em segundo plano,
-  // e o controle funciona mesmo assim (logo depois do boot, por exemplo).
-  const syncSelection = () => {
-    const id = (document.activeElement as HTMLElement | null)?.dataset?.gameId;
-    if (id) setSelectedId(id);
-  };
-
-  useEffect(() => {
-    afterRender(() => {
-      focusFirst();
-      syncSelection();
-    });
-  }, [activeTab, games === null]);
-
   const searching = query.trim().length > 0;
+  const installing = activeTab === INSTALL_TAB && !searching;
+  const isMosaic = activeTab === "home" && !searching;
   const filtered = filterGames(list, activeTab, query);
-  // Na tela inicial, o que foi jogado por último vem primeiro.
-  const recent = recentGames(list);
-  const favorites = favoriteGames(list).filter((g) => !recent.includes(g));
-  const row = activeTab === "home" && !searching
-    ? [...recent, ...favorites, ...filtered.filter((g) => !recent.includes(g) && !favorites.includes(g))]
-    : filtered;
-  const selected = row.find((g) => g.id === selectedId) ?? row[0] ?? null;
+  const pages = isMosaic ? mosaic(list, Date.now() / 1000) : [];
+  const pageIndex = Math.min(page, Math.max(0, pages.length - 1));
+  const blocks = pages[pageIndex] ?? [];
+  const spot = searching ? "search" : isMosaic ? `home${pageIndex}` : activeTab;
 
   // Aba Instalar: a lista vem das lojas e só é buscada quando a aba é aberta.
-  const installing = activeTab === INSTALL_TAB && !searching;
   const [installList, setInstallList] = useState<InstallList | null>(null);
   const loadInstallable = () => {
     setInstallList(null);
@@ -139,14 +128,7 @@ export function Home() {
   useEffect(() => {
     if (activeTab === INSTALL_TAB) loadInstallable();
   }, [activeTab]);
-  useEffect(() => {
-    if (installing) afterRender(() => {
-      focusFirst();
-      syncSelection();
-    });
-  }, [installList === null]);
   const entries = installing && installList ? installEntries(installList) : [];
-  const entry = entries.find((e) => e.id === selectedId) ?? entries[0] ?? null;
   const runEntry = (e: InstallEntry) => {
     switch (e.action) {
       case "install": return e.game && installGame(e.game, loadInstallable);
@@ -156,132 +138,217 @@ export function Home() {
     }
   };
 
+  const ids = isMosaic
+    ? blocks.map((b) => b.game?.id ?? `system:${b.system}`)
+    : installing ? entries.map((e) => e.id) : filtered.map((g) => g.id);
+  const back = remembered.current[spot];
+  const autofocusId = back && ids.includes(back) ? back : ids[0];
+  const currentId = selectedId && ids.includes(selectedId) ? selectedId : autofocusId;
+
+  const select = (id: string) => {
+    remembered.current[spot] = id;
+    setSelectedId(id);
+  };
+  // Lê o foco diretamente: o evento de foco não dispara com a janela em segundo plano,
+  // e o controle funciona mesmo assim (logo depois do boot, por exemplo).
+  const syncSelection = () => {
+    const id = focusedTile();
+    if (id) select(id);
+  };
+
+  const goTab = (id: string, delta: number) => {
+    if (id === activeTab && !searching) return;
+    playSound("tab");
+    setQuery("");
+    setSide(delta);
+    setTab(id);
+  };
+  const stepTab = (delta: number) => goTab(cycleTab(tabs, activeTab, delta), delta);
+  const clickTab = (id: string) => goTab(id, tabs.findIndex((t) => t.id === id) >= tabs.findIndex((t) => t.id === activeTab) ? 1 : -1);
+
+  const goPage = (delta: 1 | -1): boolean => {
+    if (!isMosaic || !pages[pageIndex + delta]) return false;
+    playSound("page");
+    entering.current = { top: (document.activeElement as HTMLElement | null)?.offsetTop ?? 0, delta };
+    setSide(delta);
+    setPage(pageIndex + delta);
+    return true;
+  };
+
+  // Antes de a tela aparecer, para o foco não piscar em outro bloco.
+  useLayoutEffect(() => {
+    const entry = entering.current;
+    entering.current = null;
+    if (!entry || !view.current) return;
+    const tiles = Array.from(view.current.querySelectorAll<HTMLElement>(".tile"));
+    const id = entryBlock(tiles.map((t) => ({ id: t.dataset.tile!, left: t.offsetLeft, top: t.offsetTop })), entry.top, entry.delta);
+    tiles.find((t) => t.dataset.tile === id)?.focus({ preventScroll: true });
+    syncSelection();
+  }, [pageIndex]);
+
+  // Só ao trocar de aba ou quando a lista chega. Com um menu ou teclado por cima, o foco é dele.
+  useEffect(() => {
+    if (nav.depth() > 1) return;
+    afterRender(() => {
+      if (nav.depth() > 1) return;
+      focusFirst();
+      syncSelection();
+    });
+  }, [activeTab, games === null, installing && installList === null]);
+
+  const handleTab = useRef<(target: string | 1 | -1) => void>(() => {});
+  handleTab.current = (target) => (typeof target === "string" ? clickTab(target) : stepTab(target));
+  useEffect(() => {
+    const listener = (e: Event) => handleTab.current((e as CustomEvent<string | 1 | -1>).detail);
+    window.addEventListener(TAB_EVENT, listener);
+    return () => window.removeEventListener(TAB_EVENT, listener);
+  }, []);
+
+  const move = (direction: "up" | "down" | "left" | "right") => () => {
+    const moved = moveFocus(direction, isMosaic);
+    if (moved) syncSelection();
+    else if (direction === "left" || direction === "right") goPage(direction === "right" ? 1 : -1);
+  };
+
   useActions({
-    lb: () => switchTab(-1),
-    rb: () => switchTab(1),
-    y: () => openKeyboard({
-      title: "Buscar jogo",
-      initial: query,
-      onChange: setQuery,
-      onDone: setQuery,
-    }),
-    menu: openQuickMenu,
-    back: query ? () => setQuery("") : undefined,
-    // Da fileira para cima, sempre vai para o Jogar, qualquer que seja a posição do cartão.
-    up: () => {
-      const jogar = document.querySelector<HTMLElement>("[data-layer] .home-actions .primary");
-      if (inHeroActions() || !jogar) moveFocus("up");
-      else jogar.focus();
-      syncSelection();
-    },
-    // Dos botões para baixo, volta ao jogo selecionado, e não ao cartão que estiver logo abaixo.
-    down: () => {
-      if (inHeroActions() && selected) {
-        const card = Array.from(document.querySelectorAll<HTMLElement>("[data-layer] .card"))
-          .find((el) => el.dataset.gameId === selected.id);
-        if (card) {
-          card.focus();
-          return;
-        }
-      }
-      moveFocus("down");
-      syncSelection();
-    },
-    // Nos botões, os lados só alternam entre eles: não pulam para a fileira.
-    left: () => {
-      moveWithinHero("left");
-      syncSelection();
-    },
-    right: () => {
-      moveWithinHero("right");
-      syncSelection();
-    },
+    lb: () => stepTab(-1),
+    rb: () => stepTab(1),
+    y: () => openKeyboard({ title: "Buscar jogo", initial: query, onChange: setQuery, onDone: setQuery }),
+    menu: () => void openQuickMenu(),
+    back: searching ? () => {
+      playSound("back");
+      setQuery("");
+    } : activeTab !== "home" ? () => goTab("home", -1) : undefined,
+    up: move("up"),
+    down: move("down"),
+    left: move("left"),
+    right: move("right"),
   });
 
+  const openSystem: Record<SystemId, () => void> = {
+    downloads: openDownloads,
+    install: () => goTab(INSTALL_TAB, 1),
+    import: () => void openImport(),
+  };
+
+  const game = list.find((g) => g.id === currentId);
+  const entry = entries.find((e) => e.id === currentId);
+  const system = currentId?.startsWith("system:") ? (currentId.slice(7) as SystemId) : null;
+  const caption = system
+    ? { title: SYSTEM[system].name, note: system === "downloads" ? downloadsNote(downloads) : SYSTEM[system].note }
+    : installing
+      ? entry && { title: entry.title, note: entry.note }
+      : game && {
+          title: game.title,
+          note: `${sourceLabel(game.source)}${isInstalling(game.update) ? " · Instalando" : game.playtime_secs >= 60 ? ` · ${formatPlaytime(game.playtime_secs)}` : ""}`,
+        };
+
+  const activeDownload = downloads.find((d) => d.status === "active");
+  const downloadPart = activeDownload ? fraction(activeDownload) : null;
+  const lastWheel = useRef(0);
+
   return (
-    <div class="home">
-      <HeroArt
-        key={installing ? "hero-install" : "hero-library"}
-        hero={installing ? null : selected?.hero ?? null}
-        art={installing ? entry?.art ?? null : selected?.art ?? null}
+    <div class="stage">
+      <TopBar
+        bar={{ tabs, active: searching ? null : activeTab }}
+        search={searching ? `“${query}” · ${filtered.length} ${filtered.length === 1 ? "resultado" : "resultados"}` : undefined}
+        onTab={clickTab}
       />
-      <div class="hero-scrim" />
 
-      <div class="home-nav">
-        <span class="display home-brand">Sofa</span>
-        {tabs.map((t) => (
-          <span
-            key={t.id}
-            class={`tab ${t.id === activeTab && !searching ? "current" : ""}`}
-            onClick={() => {
-              setQuery("");
-              setTab(t.id);
-            }}
-          >
-            {t.label}
-          </span>
-        ))}
-        {searching && <span class="home-search">Busca: “{query}” · {filtered.length} resultado(s)</span>}
-        <span class="home-status"><BatteryIndicator /></span>
-      </div>
-
-      {installing && entry && (
-        <div class="home-info">
-          <div class="home-text" key={entry.id}>
-            <span class="home-eyebrow">{entry.action === "install" ? "Instalar" : sourceLabel(entry.source)}</span>
-            <h1 class={titleClass(entry.title)}>{entry.title}</h1>
-            <span class="home-meta">{entry.note}</span>
-          </div>
-          <div class="home-actions">
-            <button class="primary" onClick={() => runEntry(entry)}>{ENTRY_LABELS[entry.action]}</button>
-          </div>
-        </div>
-      )}
-
-      {!installing && selected && (
-        <div class="home-info">
-          {/* A chave reinicia a animação ao trocar de jogo; os botões ficam de fora para manter o foco. */}
-          <div class="home-text" key={selected.id}>
-            <span class="home-eyebrow">{selected.last_played > 0 ? "Continuar jogando" : sourceLabel(selected.source)}</span>
-            <h1 class={titleClass(selected.title)}>{selected.title}</h1>
-            <span class="home-meta">{sourceLabel(selected.source)} · {formatPlaytime(selected.playtime_secs)}</span>
-          </div>
-          <div class="home-actions">
-            <button
-              class="primary"
-              disabled={isInstalling(selected.update)}
-              onClick={() => call("launch_game", { id: selected.id }).catch(showError)}
+      <div class="panel">
+        <div class={`view ${side > 0 ? "from-right" : side < 0 ? "from-left" : ""}`} key={spot} ref={view}>
+          {isMosaic ? (
+            <div
+              class="mosaic"
+              onWheel={(e) => {
+                if (Date.now() - lastWheel.current < 350) return;
+                lastWheel.current = Date.now();
+                goPage(e.deltaY > 0 ? 1 : -1);
+              }}
             >
-              {isInstalling(selected.update) ? "Instalando…" : "Jogar"}
-            </button>
-            <button onClick={() => nav.push(<GameDetail gameId={selected.id} />)}>Detalhes</button>
-          </div>
+              {games !== null && emptyCells(blocks).map(([col, row]) => {
+                const p = blockPlace(col, row);
+                return <i key={`${col}-${row}`} class="tile-empty" style={{ left: u(p.left), top: u(p.top), width: u(p.width), height: u(p.height) }} />;
+              })}
+              {games !== null && blocks.map((b) => b.game ? (
+                <GameTile key={b.game.id} game={b.game} block={b} autofocus={b.game.id === autofocusId} onSelect={() => select(b.game!.id)} />
+              ) : (
+                <Tile
+                  key={b.system}
+                  id={`system:${b.system}`}
+                  label={SYSTEM[b.system!].name}
+                  place={blockPlace(b.col, b.row)}
+                  system
+                  autofocus={`system:${b.system}` === autofocusId}
+                  onSelect={() => select(`system:${b.system}`)}
+                  onOpen={openSystem[b.system!]}
+                >
+                  <span class={`system-icon ${b.system}`}><MosaicIcon name={SYSTEM[b.system!].icon} /></span>
+                  {SYSTEM[b.system!].name}
+                  {b.system === "downloads" && activeDownload && (
+                    <span class="mini-bar"><i style={{ width: `${(downloadPart ?? 0.05) * 100}%` }} /></span>
+                  )}
+                </Tile>
+              ))}
+            </div>
+          ) : (
+            <div class="grid-scroll">
+              <div class="grid">
+                {!installing && filtered.map((g) => (
+                  <GameTile key={g.id} game={g} autofocus={g.id === autofocusId} onSelect={() => select(g.id)} />
+                ))}
+                {entries.map((e) => (
+                  <Tile
+                    key={e.id}
+                    id={e.id}
+                    label={e.title}
+                    system={e.action !== "install"}
+                    autofocus={e.id === autofocusId}
+                    onSelect={() => select(e.id)}
+                    onOpen={() => runEntry(e)}
+                  >
+                    {e.action === "install" ? (
+                      <span class="tile-art">
+                        <TileArt images={[e.art]} title={e.title} />
+                        <span class="tile-badges"><span title="Não instalado"><MosaicIcon name="install" /></span></span>
+                      </span>
+                    ) : (
+                      <>
+                        <span class="system-icon install">
+                          <MosaicIcon name={e.action === "steam-key" ? "key" : e.action === "steam-retry" ? "retry" : "epic"} />
+                        </span>
+                        {e.title}
+                      </>
+                    )}
+                  </Tile>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
-      )}
-
-      <div
-        class="home-row"
-        key={activeTab}
-        onWheel={(e) => {
-          e.currentTarget.scrollLeft += e.deltaY;
-        }}
-      >
-        {!installing && row.map((g, i) => (
-          <GameCard key={g.id} game={g} autofocus={i === 0} onSelect={() => setSelectedId(g.id)} />
-        ))}
-        {entries.map((e, i) => (
-          <InstallCard key={e.id} entry={e} autofocus={i === 0} onSelect={() => setSelectedId(e.id)} onRun={() => runEntry(e)} />
-        ))}
+        {installing && installList === null && <p class="panel-note">Buscando os jogos da sua conta…</p>}
+        {games === null && <p class="panel-note">Carregando biblioteca…</p>}
+        {!installing && !isMosaic && games !== null && filtered.length === 0 && (
+          <p class="panel-note">{searching ? "Nenhum jogo encontrado nesta busca." : "Nenhum jogo nesta aba."}</p>
+        )}
+        {isMosaic && games !== null && !pages[0].some((b) => b.game) && (
+          <p class="panel-note">Nenhum jogo ainda. Use Instalar, Importar ou abra o menu para adicionar.</p>
+        )}
       </div>
-      {installing && installList === null && <p class="home-empty">Buscando os jogos da sua conta…</p>}
-      {games === null && <p class="home-empty">Carregando biblioteca…</p>}
-      {!installing && games !== null && row.length === 0 && (
-        <p class="home-empty">
-          {searching ? "Nenhum jogo encontrado nesta busca." : "Nenhum jogo encontrado. Abra o menu para adicionar jogos ou emuladores."}
-        </p>
-      )}
 
-      <Hints items={[["confirm", "Abrir"], ["lb", "Aba anterior"], ["rb", "Próxima aba"], ["y", "Buscar"], ["menu", "Menu"]]} />
+      {pages.length > 1 && (
+        <div class="page-dots" aria-hidden="true">{pages.map((_, i) => <i key={i} class={i === pageIndex ? "on" : ""} />)}</div>
+      )}
+      {caption && <div class="pill caption"><b>{caption.title}</b><span>{caption.note}</span></div>}
+      <Hints
+        pill
+        items={[
+          ["confirm", installing ? "Escolher" : "Abrir"],
+          ...(searching ? [["back", "Limpar"] as ["back", string]] : []),
+          ["y", "Buscar"],
+          ["menu", "Menu"],
+        ]}
+      />
     </div>
   );
 }

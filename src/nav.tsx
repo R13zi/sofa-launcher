@@ -1,6 +1,7 @@
 import { ComponentChild, createContext } from "preact";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Direction, findNext } from "./focus/spatial";
+import { withSound } from "./sound";
 import { finishLeaving, LayerState, popLayer, popToBase } from "./layerStack";
 
 export type Action =
@@ -112,24 +113,47 @@ export function focusFirst(): void {
   target?.scrollIntoView({ block: "center", inline: "center" });
 }
 
-export function moveFocus(direction: Direction): void {
+/** Devolve `false` quando não há nada naquela direção. */
+export function moveFocus(direction: Direction, alignedOnly = false): boolean {
   const root = activeRoot();
-  if (!root) return;
+  if (!root) return false;
   const current = document.activeElement as HTMLElement | null;
   if (!current || !root.contains(current)) {
     focusFirst();
-    return;
+    return true;
   }
   const others = focusables(root).filter((el) => el !== current);
-  const index = findNext(current.getBoundingClientRect(), others.map((el) => el.getBoundingClientRect()), direction);
+  const index = findNext(current.getBoundingClientRect(), others.map((el) => el.getBoundingClientRect()), direction, alignedOnly);
   if (index >= 0) {
     others[index].focus({ preventScroll: true });
     others[index].scrollIntoView({ block: "center", inline: "center", behavior: animationsOn() ? "smooth" : "auto" });
   }
+  return index >= 0;
+}
+
+const DIRECTIONS: Action[] = ["up", "down", "left", "right"];
+
+/** Toca o som do que a ação causou: abriu, voltou, andou ou bateu na borda. */
+export function withFeedback(action: Action, run: () => void): void {
+  const depth = stack.length;
+  const focused = document.activeElement;
+  withSound(run, () => {
+    const now = stack.length;
+    if (now > depth) return stack[now - 1].overlay ? "menu" : "open";
+    if (now < depth) return "back";
+    if (DIRECTIONS.includes(action)) {
+      return document.activeElement !== focused || focused?.matches("[data-slider]") ? "move" : "edge";
+    }
+    return action === "confirm" ? "toggle" : null;
+  });
 }
 
 /** Ponto único por onde passam controle e teclado. */
 export function dispatchAction(action: Action): void {
+  withFeedback(action, () => runAction(action));
+}
+
+function runAction(action: Action): void {
   const top = stack[stack.length - 1];
   const handler = top?.handlers[action];
   if (handler) {

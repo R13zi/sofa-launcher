@@ -45,6 +45,8 @@ pub struct GameView {
     pub title: String,
     pub source: String,
     pub art: Option<String>,
+    /// Capa quadrada baixada, para os blocos. Sem ela, a interface recorta `art`.
+    pub square: Option<String>,
     pub hero: Option<String>,
     /// O banner escolhido nos detalhes, para oferecer "Remover" só quando houver um.
     pub custom_hero: Option<String>,
@@ -125,6 +127,11 @@ impl Store {
         }
     }
 
+    /// Se a capa foi escolhida nos detalhes do jogo.
+    pub fn has_chosen_art(&self, game_id: &str) -> bool {
+        self.meta.get(game_id).is_some_and(|m| m.art.is_some())
+    }
+
     /// Banner: o escolhido, depois o importado ou baixado (`local_hero`), depois o da Steam.
     pub fn view(&self, game: &Game, cached_art: Option<String>, local_hero: Option<String>) -> GameView {
         let meta = self.meta.get(&game.id).cloned().unwrap_or_default();
@@ -133,6 +140,7 @@ impl Store {
             title: game.title.clone(),
             source: game.source.clone(),
             art: meta.art.or(cached_art).or_else(|| game.art.clone()),
+            square: None,
             hero: meta.hero.or(local_hero).or_else(|| game.hero.clone()),
             custom_hero: self.meta.get(&game.id).and_then(|m| m.hero.clone()),
             favorite: meta.favorite,

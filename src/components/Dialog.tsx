@@ -1,4 +1,5 @@
 import { ComponentChild } from "preact";
+import { useState } from "preact/hooks";
 import { moveFocus, nav, useActions } from "../nav";
 import { Hints } from "./Hints";
 import { stepFocusedSlider } from "./VolumeBar";
@@ -6,6 +7,8 @@ import { stepFocusedSlider } from "./VolumeBar";
 export interface MenuItem {
   label: string;
   danger?: boolean;
+  /** Valor à direita, relido a cada clique nos itens que mantêm o menu aberto. */
+  detail?: () => string;
   /** Mantém o menu aberto depois do clique. */
   keepOpen?: boolean;
   onClick: () => void;
@@ -27,6 +30,7 @@ function MenuDialog({ title, message, items, onBack, style }: {
   onBack?: () => void;
   style?: MenuStyle;
 }) {
+  const [, refresh] = useState(0);
   useActions({
     ...(onBack ? { back: onBack } : {}),
     ...(style?.top
@@ -51,9 +55,11 @@ function MenuDialog({ title, message, items, onBack, style }: {
             onClick={() => {
               if (!item.keepOpen) nav.pop();
               item.onClick();
+              if (item.keepOpen) refresh((n) => n + 1);
             }}
           >
-            {item.label}
+            <span>{item.label}</span>
+            {item.detail && <span class="detail">{item.detail()}</span>}
           </button>
         ))}
       </div>

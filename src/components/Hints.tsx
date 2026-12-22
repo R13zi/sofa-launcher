@@ -9,15 +9,21 @@ const GLYPHS: Record<Family, Partial<Record<Action, string>>> = {
   keyboard: { confirm: "Enter", back: "Esc", x: "X", y: "F", lb: "Q", rb: "E", menu: "M", view: "V" },
 };
 
-/** Cada dica também é clicável, o que dá ao mouse as mesmas ações dos botões do controle. */
-export function Hints({ items }: { items: [Action, string, string?][] }) {
+/** Letras dos botões do controle em uso. */
+export function useGlyphs(): Partial<Record<Action, string>> {
   const [family, setFamily] = useState(currentFamily());
   useEffect(() => onFamilyChange(setFamily), []);
+  return GLYPHS[family];
+}
+
+/** Cada dica também é clicável, o que dá ao mouse as mesmas ações dos botões do controle. */
+export function Hints({ items, pill }: { items: [Action, string, string?][]; pill?: boolean }) {
+  const glyphs = useGlyphs();
   return (
-    <div class="hints">
+    <div class={pill ? "hints pill" : "hints"}>
       {items.map(([action, label, glyph]) => (
         <span class="hint" key={action} onClick={() => dispatchAction(action)}>
-          <span class="glyph">{glyph ?? GLYPHS[family][action]}</span>
+          <span class="glyph">{glyph ?? glyphs[action]}</span>
           {label}
         </span>
       ))}

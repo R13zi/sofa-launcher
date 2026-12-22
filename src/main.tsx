@@ -1,6 +1,3 @@
-import "@fontsource/figtree/400.css";
-import "@fontsource/figtree/600.css";
-import "@fontsource/fraunces/600.css";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { call, on, SessionInfo } from "./api";
@@ -14,7 +11,11 @@ import { GameSession } from "./screens/GameSession";
 import { Home } from "./screens/Home";
 import { promptImport } from "./screens/ImportScreen";
 import { openQuickMenu } from "./screens/QuickMenu";
+import { startSound } from "./sound";
 import "./styles.css";
+import { startTheme } from "./theme";
+
+startTheme();
 
 const isOverlay = location.hash === "#overlay";
 if (isOverlay) document.documentElement.classList.add("overlay-window");
@@ -49,6 +50,7 @@ function App() {
       void startInput(() => {}, false);
       return;
     }
+    startSound();
     void call<boolean>("reduce_animations_get").then((reduce) => setAnimationsEnabled(!reduce));
     void startInput(async () => {
       // Enquanto o jogo abre, a tela só oferece cancelar.

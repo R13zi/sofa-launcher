@@ -53,35 +53,41 @@ O modo ativa sozinho: basta mexer o mouse ou usar uma tecla. **F2** alterna manu
 | M | Menu |
 | **Ctrl + Shift + F10** | Menu rápido, inclusive com um jogo aberto |
 
-No mouse, as abas e as dicas da base da tela são clicáveis. O botão direito ou o lateral equivale a voltar, assim como clicar fora de um menu, e a roda rola a fileira de capas e as listas.
+No mouse, as abas e as dicas da base da tela são clicáveis. O botão direito ou o lateral equivale a voltar, assim como clicar fora de um menu, e a roda vira as páginas do Início e rola as listas.
 
 Ao digitar, o texto vem do teclado físico, com acentos. Enter conclui e Esc cancela.
 
+## Visual
+
+- **Início:** um mosaico de blocos montado pelo Sofa. O último jogo fica no bloco maior, depois vêm os recentes e os favoritos; os demais só completam as duas primeiras páginas, porque a aba Todos mostra a biblioteca inteira. Um jogo com mais de uma hora jogada e parado há um mês ganha o selo "Faz um tempo…". Para virar a página, ande para o lado a partir da borda.
+- **Capas quadradas:** os blocos usam capas quadradas do SteamGridDB, baixadas em Configurações → Imagens e contas → Baixar imagens que faltam. Sem elas, o Sofa recorta a capa vertical. Uma capa escolhida na tela do jogo ou importada vale mais do que a quadrada.
+- **Aparência e sons:** o modo claro ou escuro e os sons da navegação são trocados no menu ou em Configurações.
+
 ## PC da sala
 
-O Sofa inicia com o Windows por padrão. Para desativar, vá em Configurações → Iniciar com o Windows.
+O Sofa inicia com o Windows por padrão. Para desativar, vá em Configurações → Geral → Iniciar com o Windows.
 
 O início acontece depois do login, então o PC precisa entrar no Windows sem pedir senha ou PIN. Essa configuração é feita no próprio Windows. O desktop pode aparecer por um instante no boot, e um papel de parede preto disfarça isso.
 
 Durante o jogo o Sofa fica atrás dele, então o desktop não aparece ao abrir nem ao fechar um jogo.
 
-Com mais de um monitor, escolha em Configurações → **Monitor do Sofa** onde ele abre. O padrão é o monitor principal do Windows. O modo desktop e os avisos acompanham a escolha. Se o monitor escolhido for desconectado, o Sofa usa o principal. Os jogos costumam abrir no monitor principal do Windows, e o Sofa não controla isso, a não ser nos jogos com **Tela cheia sem borda**, que ele leva para o monitor escolhido. Para que tudo abra na TV, o mais simples é deixar a TV como monitor principal nas configurações de tela do Windows.
+Com mais de um monitor, escolha em Configurações → Geral → **Monitor do Sofa** onde ele abre. O padrão é o monitor principal do Windows. O modo desktop e os avisos acompanham a escolha. Se o monitor escolhido for desconectado, o Sofa usa o principal. Os jogos costumam abrir no monitor principal do Windows, e o Sofa não controla isso, a não ser nos jogos com **Tela cheia sem borda**, que ele leva para o monitor escolhido. Para que tudo abra na TV, o mais simples é deixar a TV como monitor principal nas configurações de tela do Windows.
 
 ## Jogar na TV pelo Moonlight
 
 Sem um PC na sala, dá para usar o Sofa na TV transmitindo de outro PC com o [Sunshine](https://app.lizardbyte.dev) e o Moonlight (no Xbox, numa TV Android, no celular...):
 
 1. Instale o Sunshine no PC dos jogos e pareie o Moonlight com ele, pelo painel do Sunshine.
-2. No Sofa, vá em Configurações → **Adicionar o Sofa ao Moonlight**. O Windows pede permissão de administrador uma vez. O Sofa entra na lista do Sunshine com uma capa própria, e o Sunshine reinicia (uma transmissão aberta cai). Uma cópia da lista original fica em `config\apps.json.antes-do-sofa`, na pasta do Sunshine.
+2. No Sofa, vá em Configurações → Moonlight e ligue **Sofa na lista do Moonlight**. O Windows pede permissão de administrador uma vez. O Sofa entra na lista do Sunshine com uma capa própria, e o Sunshine reinicia (uma transmissão aberta cai). Uma cópia da lista original fica em `config\apps.json.antes-do-sofa`, na pasta do Sunshine.
 3. No Moonlight, escolha o PC e abra **Sofa**. Ele aparece em tela cheia, mesmo que já estivesse aberto atrás de outra janela.
 
 Fechar o Sofa (pelo menu de energia, por exemplo) encerra a transmissão: o aparelho volta para a lista do Moonlight em vez de mostrar o desktop do PC. Para isso o Sunshine abre uma cópia pequena do Sofa (`sofa.exe --moonlight`) que só espera o Sofa fechar. Sair do app pelo Moonlight encerra a transmissão, mas deixa o Sofa aberto no PC. Quem cadastrou o Sofa no Sunshine antes desta versão precisa cadastrar de novo em Configurações.
 
-O Sunshine normalmente inicia com o Windows e fica sempre ligado. Para ele funcionar só com o Sofa aberto, ligue Configurações → **Sunshine só com o Sofa aberto**. O Windows pede permissão de administrador uma vez: o serviço do Sunshine passa a ser manual, e os usuários deste PC ganham permissão para ligá-lo e desligá-lo (mas não para mudar a configuração dele). Depois disso, o Sofa liga o Sunshine ao abrir e o desliga uns segundos depois de fechar, o que encerra também a transmissão de outros apps do Sunshine. Com o Sofa fechado, o Moonlight não encontra o PC. Se o Sofa fechar de repente ou for encerrado pelo Gerenciador de Tarefas, o Sunshine continua ligado até o Sofa abrir e fechar de novo ou o PC reiniciar. Reinstalar ou atualizar o Sunshine pode desfazer a opção; nesse caso, ligue de novo.
+O Sunshine normalmente inicia com o Windows e fica sempre ligado. Para ele funcionar só com o Sofa aberto, ligue Configurações → Moonlight → **Sunshine só com o Sofa aberto**. O Windows pede permissão de administrador uma vez: o serviço do Sunshine passa a ser manual, e os usuários deste PC ganham permissão para ligá-lo e desligá-lo (mas não para mudar a configuração dele). Depois disso, o Sofa liga o Sunshine ao abrir e o desliga uns segundos depois de fechar, o que encerra também a transmissão de outros apps do Sunshine. Com o Sofa fechado, o Moonlight não encontra o PC. Se o Sofa fechar de repente ou for encerrado pelo Gerenciador de Tarefas, o Sunshine continua ligado até o Sofa abrir e fechar de novo ou o PC reiniciar. Reinstalar ou atualizar o Sunshine pode desfazer a opção; nesse caso, ligue de novo.
 
 O controle chega ao PC como um controle virtual do Sunshine e funciona como qualquer outro. O menu continua no L3 + R3, porque o botão Xbox fica com o aparelho. O controle virtual não informa a bateria do controle real, então o ícone de bateria pode não aparecer. O PC transmite na resolução do próprio monitor.
 
-Alguns jogos ficam com a imagem preta no Moonlight quando estão em tela cheia (o som chega, e o monitor do PC mostra o jogo). Isso acontece com jogos em Vulkan que desenham direto no monitor, como o Wind Waker HD neste PC com placa Intel Arc. Para eles: deixe o jogo em modo janela nas opções dele e, nos detalhes do jogo no Sofa, ligue **Tela cheia sem borda**. Durante o jogo, o Sofa tira a borda da janela e estica até a tela, deixando de fora só a última linha de pixels, para o Windows não tratar o jogo como tela cheia de novo. Enquanto o jogo está aberto, o Sofa esconde a barra de tarefas. Ela volta quando o jogo fecha, no modo desktop, ao fechar o Sofa e, se o Sofa fechar de repente, na próxima vez que ele abrir. Em jogos de Wii U, a janela da tela do GamePad fica de fora.
+Alguns jogos ficam com a imagem preta no Moonlight quando estão em tela cheia (o som chega, e o monitor do PC mostra o jogo). Isso acontece com jogos em Vulkan que desenham direto no monitor, como o Wind Waker HD neste PC com placa Intel Arc. Para eles: deixe o jogo em modo janela nas opções dele e, na tela do jogo no Sofa, em **Mais opções**, ligue **Tela cheia sem borda**. Durante o jogo, o Sofa tira a borda da janela e estica até a tela, deixando de fora só a última linha de pixels, para o Windows não tratar o jogo como tela cheia de novo. Enquanto o jogo está aberto, o Sofa esconde a barra de tarefas. Ela volta quando o jogo fecha, no modo desktop, ao fechar o Sofa e, se o Sofa fechar de repente, na próxima vez que ele abrir. Em jogos de Wii U, a janela da tela do GamePad fica de fora.
 
 Abrir o `sofa.exe` com o Sofa já aberto, por qualquer caminho, traz o launcher para a frente, a não ser que um jogo ou o modo desktop esteja na tela.
 
@@ -104,7 +110,7 @@ X:\sofa\dump\
              Outro Jogo.png
 ```
 
-Ao conectar o disco, o Sofa avisa se houver jogos novos. Também dá para abrir por Menu → Importar jogos. Para escolher onde os jogos ficam, vá em Configurações → Pasta dos jogos importados (padrão: `%USERPROFILE%\Games\Sofa`).
+Ao conectar o disco, o Sofa avisa se houver jogos novos. Também dá para abrir por Menu → Importar jogos. Para escolher onde os jogos ficam, vá em Configurações → Jogos → Pasta dos jogos importados (padrão: `%USERPROFILE%\Games\Sofa`).
 
 - **Pastas de emulador:** o nome precisa ser o id do emulador cadastrado no Sofa. Valem arquivos soltos com as extensões dele ou pastas de jogo inteiras.
 - **`pc\`:** cada subpasta é um jogo e é copiada inteira, e a biblioteca aponta para o `.exe` da cópia. Um `.exe` solto em `pc\` não é importado.
@@ -116,7 +122,7 @@ Ao conectar o disco, o Sofa avisa se houver jogos novos. Também dá para abrir 
 
 Tudo fica em Menu → Arquivos de jogos. Se o nome da pasta for igual ao do jogo, os detalhes dele também trazem um atalho. Há duas formas de usar:
 
-- **Usar ao iniciar:** para jogos que aceitam o arquivo por comando, como o Dusklight. O Sofa passa o caminho a cada início, e só em jogos `.exe` adicionados. O arquivo pode estar em qualquer lugar: nos detalhes do jogo, **Arquivo ao iniciar** abre o explorador, e também é lá que se troca ou remove.
+- **Usar ao iniciar:** para jogos que aceitam o arquivo por comando, como o Dusklight. O Sofa passa o caminho a cada início, e só em jogos `.exe` adicionados. O arquivo pode estar em qualquer lugar: na tela do jogo, **Mais opções → Arquivo ao iniciar** abre o explorador, e também é lá que se troca ou remove.
 - **Copiar caminho:** para os demais. Na tela do jogo, segure L3 + R3, abra o Modo desktop, aperte Y para abrir o teclado e use **Colar**.
 
 Para já funcionar ao importar, use `{iso}` no `sofa.json`:
@@ -145,7 +151,7 @@ Sem arquivo escolhido, o Sofa procura em `iso\` a pasta com o mesmo nome do jogo
 
 ## Atualizações de jogos
 
-Nos detalhes de um jogo da Steam ou da Epic, uma linha mostra o estado dele: "Atualizado", "Atualização disponível", "Atualizando · 42% · 1,2 GB de 2,8 GB" ou, na Epic, a versão instalada. O cartão na tela inicial ganha um **↓** quando há atualização pendente ou em andamento.
+Nos detalhes de um jogo da Steam ou da Epic, uma linha mostra o estado dele: "Atualizado", "Atualização disponível", "Atualizando · 42% · 1,2 GB de 2,8 GB" ou, na Epic, a versão instalada. O bloco na tela inicial ganha um **↓** quando há atualização pendente ou em andamento.
 
 - **Procurar atualizações:** na Steam, abre a Steam em segundo plano se ela estiver fechada, e ela confere sozinha. Na Epic, pede ao launcher dela para verificar.
 - **Atualizar e jogar:** com atualização pendente na Steam, a tela "Iniciando" mostra o progresso real do download até o jogo abrir.
@@ -160,7 +166,7 @@ Jogos de emulador e `.exe` avulsos não têm atualização pelo Sofa.
 - **Menu → Downloads:** o que a Steam e a Epic estão baixando, com progresso, velocidade e tempo restante, mais o que está na fila e o que terminou hoje. Um download que não cabe no disco ou que parou há mais de 2 minutos vai para "Precisa de atenção", com atalho para liberar espaço. Selecionar um jogo mostra as opções: detalhes, abrir na loja ou cancelar a instalação. Pausar e reordenar a fila ficam na própria loja. Da Epic aparece só a instalação de jogos novos, com o progresso medido pela pasta do jogo; as atualizações da Epic não aparecem. A Steam só grava o progresso de vez em quando, então entre uma gravação e outra o Sofa estima pelo que a Steam recebeu da rede (com um jogo baixando por vez, como a Steam faz).
 - **Download concluído:** quando um jogo termina de baixar, o Sofa toca um som curto e mostra um aviso no canto, também por cima do jogo aberto (menos em tela cheia exclusiva), mesmo com a tela de Downloads fechada.
 - **Menu → Armazenamento:** espaço de cada disco e o tamanho de cada jogo, do maior para o menor. Selecionar um jogo oferece desinstalar.
-- **Desinstalar** (também nos detalhes do jogo): apaga a pasta do jogo e o registro na loja. A Steam ou a Epic fecham por alguns segundos e reabrem em segundo plano. Jogos importados só são apagados se estiverem na pasta da biblioteca do Sofa.
+- **Desinstalar** (também na tela do jogo, em Mais opções): apaga a pasta do jogo e o registro na loja. A Steam ou a Epic fecham por alguns segundos e reabrem em segundo plano. Jogos importados só são apagados se estiverem na pasta da biblioteca do Sofa.
 
 ## Bateria do controle
 

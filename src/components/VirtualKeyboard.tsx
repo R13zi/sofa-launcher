@@ -69,7 +69,7 @@ export function VirtualKeyboard({ title, initial = "", secret, onDone, onChange 
   return (
     <div class={`kb-panel anchored ${hideKeys ? "compact" : ""}`}>
       <div class="kb-head">
-        <h2 class="display kb-title">{title}</h2>
+        <h2 class="kb-title">{title}</h2>
         {pc ? (
           <input
             ref={field}

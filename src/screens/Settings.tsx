@@ -3,10 +3,16 @@ import { ArtProgress, call, MonitorInfo, on, SunshineStatus } from "../api";
 import { runBusy } from "../components/Busy";
 import { confirmAction, openMenu, showError } from "../components/Dialog";
 import { openFileBrowser } from "../components/FileBrowser";
-import { Hints } from "../components/Hints";
+import { MosaicIcon, MosaicIconName } from "../components/Icons";
+import { Row, Screen } from "../components/Screen";
 import { openKeyboard } from "../components/VirtualKeyboard";
-import { setAnimationsEnabled } from "../nav";
+import { afterRender, focusFirst, nav, setAnimationsEnabled, useActions } from "../nav";
+import { playSound, setSoundOn, soundOn } from "../sound";
+import { isLight, setLight } from "../theme";
+import { Emulators } from "./Emulators";
+import { openStorage } from "./Storage";
 import { steamKeyPrompt } from "./storeActions";
+import { checkForUpdates } from "./Updates";
 
 /** Põe ou tira o Sofa da lista do Moonlight. O Windows pede permissão de administrador. */
 function changeSunshine(register: boolean, onDone: (s: SunshineStatus) => void): void {
@@ -63,7 +69,22 @@ function chooseMonitor(monitors: MonitorInfo[], chosen: string | null, onDone: (
   );
 }
 
+type Section = "general" | "look" | "games" | "accounts" | "moonlight";
+
+const SECTIONS: { id: Section; label: string; icon: MosaicIconName }[] = [
+  { id: "general", label: "Geral", icon: "sliders" },
+  { id: "look", label: "Aparência e sons", icon: "palette" },
+  { id: "games", label: "Jogos", icon: "manual" },
+  { id: "accounts", label: "Imagens e contas", icon: "key" },
+  { id: "moonlight", label: "Moonlight", icon: "cast" },
+];
+
+const FIRST_ROW = ".rows button:not([disabled])";
+const focusedIn = (selector: string) => document.activeElement?.closest<HTMLElement>(selector) ?? null;
+const focusOn = (selector: string) => document.querySelector<HTMLElement>(`[data-layer] ${selector}`)?.focus({ preventScroll: true });
+
 export function Settings() {
+  const [section, setSection] = useState<Section>("general");
   const [autostart, setAutostart] = useState(false);
   const [swap, setSwap] = useState(false);
   const [hasKey, setHasKey] = useState(false);
@@ -73,6 +94,8 @@ export function Settings() {
   const [progress, setProgress] = useState<ArtProgress | null>(null);
   const [sunshine, setSunshine] = useState<SunshineStatus | null>(null);
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [light, setLightState] = useState(isLight());
+  const [sound, setSoundState] = useState(soundOn());
   const [monitor, setMonitor] = useState<string | null>(null);
 
   useEffect(() => {
@@ -88,93 +111,188 @@ export function Settings() {
     void call<string | null>("monitor_get").then(setMonitor);
   }, []);
 
+  /** Cima e baixo ficam na coluna atual: sair da lista por cima cairia numa seção qualquer. */
+  const step = (delta: 1 | -1) => () => {
+    const column = focusedIn(".side") ?? focusedIn(".rows");
+    if (!column) {
+      focusFirst();
+      return;
+    }
+    const buttons = Array.from(column.querySelectorAll<HTMLElement>("button:not([disabled])"));
+    const next = buttons[buttons.indexOf(document.activeElement as HTMLElement) + delta];
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: "center", behavior: document.documentElement.classList.contains("no-anim") ? "auto" : "smooth" });
+    // O evento de foco não dispara com a janela em segundo plano.
+    if (next.dataset.section) setSection(next.dataset.section as Section);
+  };
+  const stepSection = (delta: number) => () => {
+    const index = SECTIONS.findIndex((s) => s.id === section);
+    const next = SECTIONS[(index + delta + SECTIONS.length) % SECTIONS.length].id;
+    playSound("tab");
+    setSection(next);
+    focusOn(`[data-section="${next}"]`);
+  };
+  useActions({
+    up: step(-1),
+    down: step(1),
+    left: () => {
+      if (focusedIn(".rows")) focusOn(".side .current");
+    },
+    right: () => {
+      if (focusedIn(".side")) focusOn(FIRST_ROW);
+    },
+    lb: stepSection(-1),
+    rb: stepSection(1),
+  });
+
+  const imagesNote = progress
+    ? `${progress.finished ? "Concluído" : "Baixando"}: ${progress.done} de ${progress.total}, ${progress.found} encontrada(s)${progress.error ? `. ${progress.error}` : ""}`
+    : "Capas, capas quadradas e banners";
+
   return (
-    <>
-      <div class="top-bar"><h1>Configurações</h1></div>
-      <div class="scroll list">
-        <button
-          data-autofocus
-          onClick={() => call("autostart_set", { enabled: !autostart }).then(() => setAutostart(!autostart)).catch(showError)}
-        >
-          <span>Iniciar com o Windows</span><span class="detail">{autostart ? "Ligado" : "Desligado"}</span>
-        </button>
-        <button onClick={() => call("swap_confirm_set", { value: !swap }).then(() => setSwap(!swap)).catch(showError)}>
-          <span>Inverter confirmar e voltar (A/B)</span><span class="detail">{swap ? "Ligado" : "Desligado"}</span>
-        </button>
-        <button onClick={() => chooseMonitor(monitors, monitor, setMonitor)}>
-          <span>Monitor do Sofa</span><span class="detail">{monitorText(monitors, monitor)}</span>
-        </button>
-        <button
-          onClick={() => call("reduce_animations_set", { value: !reduceAnimations }).then(() => {
-            setAnimationsEnabled(reduceAnimations);
-            setReduceAnimations(!reduceAnimations);
-          }).catch(showError)}
-        >
-          <span>Animações</span><span class="detail">{reduceAnimations ? "Desligado" : "Ligado"}</span>
-        </button>
-        <button
-          onClick={() => openFileBrowser({
-            title: "Pasta para jogos importados",
-            pickDir: true,
-            onPick: (path) => call("library_dir_set", { path }).then(() => setLibraryDir(path)).catch(showError),
-          })}
-        >
-          <span>Pasta dos jogos importados</span><span class="detail">{libraryDir}</span>
-        </button>
-        <button
-          onClick={() => openKeyboard({
-            title: "Chave da API do SteamGridDB",
-            secret: true,
-            onDone: (key) => {
-              if (!key.trim()) return;
-              call("art_key_save", { key }).then(() => setHasKey(true)).catch(showError);
-            },
-          })}
-        >
-          <span>Chave do SteamGridDB</span><span class="detail">{hasKey ? "Configurada" : "Não configurada"}</span>
-        </button>
-        <button disabled={!hasKey} onClick={() => call("art_fetch").catch(showError)}>
-          Baixar capas e banners que faltam
-        </button>
-        {progress && (
-          <p class={progress.error ? "error" : "muted"}>
-            {progress.finished ? "Concluído: " : "Baixando: "}
-            {progress.done}/{progress.total}, {progress.found} imagem(ns) encontrada(s)
-            {progress.error ? `. Último erro: ${progress.error}` : ""}
-          </p>
+    <Screen
+      title="Configurações"
+      hints={[["confirm", "Alterar"], ["rb", "Próxima seção"], ["back", "Voltar"]]}
+      side={(
+        <nav class="side" aria-label="Seções">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              data-section={s.id}
+              class={s.id === section ? "current" : ""}
+              data-autofocus={s.id === section ? "" : undefined}
+              onFocus={() => setSection(s.id)}
+              onClick={() => {
+                setSection(s.id);
+                afterRender(() => focusOn(FIRST_ROW));
+              }}
+            >
+              <MosaicIcon name={s.icon} />{s.label}
+            </button>
+          ))}
+        </nav>
+      )}
+    >
+      <div class="section" key={section}>
+        {section === "general" && (
+          <>
+            <Row
+              label="Iniciar com o Windows"
+              help="O Sofa abre sozinho quando o PC liga"
+              on={autostart}
+              onClick={() => call("autostart_set", { enabled: !autostart }).then(() => setAutostart(!autostart)).catch(showError)}
+            />
+            <Row
+              label="Inverter confirmar e voltar"
+              help="Troca as funções de A e B no controle"
+              on={swap}
+              onClick={() => call("swap_confirm_set", { value: !swap }).then(() => setSwap(!swap)).catch(showError)}
+            />
+            <Row
+              label="Monitor do Sofa"
+              help="Onde aparecem o Sofa, o modo desktop e os avisos"
+              value={monitorText(monitors, monitor)}
+              onClick={() => chooseMonitor(monitors, monitor, setMonitor)}
+            />
+            <Row label="Procurar atualizações do Sofa" onClick={() => void checkForUpdates()} />
+          </>
         )}
-        <p class="muted">
-          A chave é gratuita em steamgriddb.com, em Preferences → API, e fica guardada no Gerenciador de Credenciais do Windows.
-        </p>
-        <button onClick={() => steamKeyPrompt(() => setHasSteamKey(true))}>
-          <span>Chave da API Steam</span><span class="detail">{hasSteamKey ? "Configurada" : "Não configurada"}</span>
-        </button>
-        <p class="muted">
-          Usada na aba Instalar para listar os jogos da sua conta. É gratuita em steamcommunity.com/dev/apikey (qualquer nome de
-          domínio serve). Os detalhes de jogos do perfil precisam estar públicos nas configurações de privacidade da Steam.
-        </p>
-        {sunshine && (sunshine.installed ? (
-          <button onClick={() => changeSunshine(!sunshine.registered, setSunshine)}>
-            <span>{sunshine.registered ? "Remover o Sofa do Moonlight" : "Adicionar o Sofa ao Moonlight"}</span>
-            <span class="detail">{sunshine.registered ? "Está na lista" : "Não está na lista"}</span>
-          </button>
+        {section === "look" && (
+          <>
+            <Row
+              label="Aparência clara"
+              help="Desligada, o Sofa fica no azul-noite"
+              on={light}
+              onClick={() => {
+                setLight(!light);
+                setLightState(!light);
+              }}
+            />
+            <Row
+              label="Animações"
+              help="Transições entre as telas"
+              on={!reduceAnimations}
+              onClick={() => call("reduce_animations_set", { value: !reduceAnimations }).then(() => {
+                setAnimationsEnabled(reduceAnimations);
+                setReduceAnimations(!reduceAnimations);
+              }).catch(showError)}
+            />
+            <Row
+              label="Sons da navegação"
+              help="Toques suaves ao andar, abrir e voltar"
+              on={sound}
+              onClick={() => {
+                setSoundOn(!sound);
+                setSoundState(!sound);
+              }}
+            />
+          </>
+        )}
+        {section === "games" && (
+          <>
+            <Row
+              label="Pasta dos jogos importados"
+              help={libraryDir}
+              onClick={() => openFileBrowser({
+                title: "Pasta para jogos importados",
+                pickDir: true,
+                onPick: (path) => call("library_dir_set", { path }).then(() => setLibraryDir(path)).catch(showError),
+              })}
+            />
+            <Row label="Emuladores" help="Cadastrar e escolher as pastas de jogos" onClick={() => nav.push(<Emulators />)} />
+            <Row label="Armazenamento" help="Espaço dos discos e desinstalação" onClick={openStorage} />
+          </>
+        )}
+        {section === "accounts" && (
+          <>
+            <Row
+              label="Chave do SteamGridDB"
+              help="Para baixar capas e banners. Gratuita em steamgriddb.com, em Preferences → API."
+              value={hasKey ? "Configurada" : "Não configurada"}
+              onClick={() => openKeyboard({
+                title: "Chave da API do SteamGridDB",
+                secret: true,
+                onDone: (key) => {
+                  if (!key.trim()) return;
+                  call("art_key_save", { key }).then(() => setHasKey(true)).catch(showError);
+                },
+              })}
+            />
+            <Row
+              label="Baixar imagens que faltam"
+              help={imagesNote}
+              disabled={!hasKey}
+              onClick={() => call("art_fetch").catch(showError)}
+            />
+            <Row
+              label="Chave da API Steam"
+              help="Lista na aba Instalar os jogos da sua conta. Gratuita em steamcommunity.com/dev/apikey (qualquer domínio serve). Os detalhes de jogos do perfil precisam estar públicos na Steam."
+              value={hasSteamKey ? "Configurada" : "Não configurada"}
+              onClick={() => steamKeyPrompt(() => setHasSteamKey(true))}
+            />
+            <p class="rows-note">As chaves ficam guardadas no Gerenciador de Credenciais do Windows.</p>
+          </>
+        )}
+        {section === "moonlight" && sunshine && (sunshine.installed ? (
+          <>
+            <Row
+              label="Sofa na lista do Moonlight"
+              help="Aparece na TV, no Xbox ou no celular e abre em tela cheia neste PC"
+              on={sunshine.registered}
+              onClick={() => changeSunshine(!sunshine.registered, setSunshine)}
+            />
+            <Row
+              label="Sunshine só com o Sofa aberto"
+              help="Liga quando o Sofa abre e desliga quando ele fecha"
+              on={sunshine.follows}
+              onClick={() => changeSunshineFollow(!sunshine.follows, setSunshine)}
+            />
+          </>
         ) : (
-          <button disabled><span>Jogar pelo Moonlight</span><span class="detail">Sunshine não instalado</span></button>
+          <p class="rows-note">Para jogar em outro aparelho com o Moonlight, instale o Sunshine neste PC (app.lizardbyte.dev) e volte aqui.</p>
         ))}
-        {sunshine?.installed && (
-          <button onClick={() => changeSunshineFollow(!sunshine.follows, setSunshine)}>
-            <span>Sunshine só com o Sofa aberto</span><span class="detail">{sunshine.follows ? "Ligado" : "Desligado"}</span>
-          </button>
-        )}
-        {sunshine && (
-          <p class="muted">
-            {sunshine.installed
-              ? "Com o Sofa na lista do Sunshine, ele aparece no Moonlight de outros aparelhos (TV, Xbox, celular) e abre em tela cheia neste PC."
-              : "Para jogar na TV por outro aparelho com o Moonlight, instale o Sunshine neste PC (app.lizardbyte.dev) e volte aqui."}
-          </p>
-        )}
       </div>
-      <Hints items={[["confirm", "Alterar"], ["back", "Voltar"]]} />
-    </>
+    </Screen>
   );
 }

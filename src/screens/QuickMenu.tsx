@@ -5,6 +5,8 @@ import { confirmAction, MenuItem, openMenu, showError } from "../components/Dial
 import { openFileBrowser } from "../components/FileBrowser";
 import { openKeyboard } from "../components/VirtualKeyboard";
 import { nav } from "../nav";
+import { setSoundOn, soundOn } from "../sound";
+import { isLight, setLight } from "../theme";
 import { Emulators } from "./Emulators";
 import { openGameFilesScreen } from "./GameFiles";
 import { openImport } from "./ImportScreen";
@@ -51,6 +53,12 @@ function powerMenu(): void {
   ]);
 }
 
+/** Trocas rápidas, também nas Configurações. */
+const appearanceItems = (): MenuItem[] => [
+  { label: "Aparência", detail: () => (isLight() ? "Clara" : "Escura"), keepOpen: true, onClick: () => setLight(!isLight()) },
+  { label: "Sons", detail: () => (soundOn() ? "Ligados" : "Desligados"), keepOpen: true, onClick: () => setSoundOn(!soundOn()) },
+];
+
 /** Menu aberto por Start ou pela combinação; com jogo aberto, mostra as opções da sessão primeiro. */
 export async function openQuickMenu(): Promise<void> {
   const [session, volume, downloads] = await Promise.all([
@@ -78,16 +86,18 @@ export async function openQuickMenu(): Promise<void> {
     );
   } else {
     items.push(
+      ...appearanceItems(),
       { label: "Importar jogos (SSD ou pendrive)", onClick: () => void openImport() },
       { label: "Adicionar jogo (.exe)", onClick: addGame },
       { label: "Emuladores", onClick: () => nav.push(<Emulators />) },
-      { label: downloading > 0 ? `Downloads · ${downloading} baixando` : "Downloads", onClick: openDownloads },
+      { label: "Downloads", detail: downloading > 0 ? () => `${downloading} baixando` : undefined, onClick: openDownloads },
       { label: "Armazenamento", onClick: openStorage },
       { label: "Atualizar biblioteca", onClick: () => refreshLibrary().catch(showError) },
       { label: "Procurar atualizações do Sofa", onClick: () => void checkForUpdates() },
     );
   }
   items.push(
+    ...(session ? appearanceItems() : []),
     { label: "Arquivos de jogos (ISOs e assets)", onClick: openGameFilesScreen },
     { label: "Modo desktop (mouse e teclado)", onClick: () => call("desktop_enter").catch(showError) },
     { label: "Configurações", onClick: () => nav.push(<Settings />) },

@@ -10,8 +10,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@fontsource/figtree": "5.3.0",
-    "@fontsource/fraunces": "5.3.0",
+    "@fontsource/m-plus-rounded-1c": "5.3.1",
     "@tauri-apps/api": "^2.12.4",
     "preact": "^10.0.0"
   },

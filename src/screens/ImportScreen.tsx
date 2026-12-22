@@ -1,9 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { call, on } from "../api";
 import { openMenu, showError } from "../components/Dialog";
-import { Hints } from "../components/Hints";
-import { DiscIcon, ImageIcon } from "../components/Icons";
-import { nav, useActions } from "../nav";
+import { MosaicIcon } from "../components/Icons";
+import { Check, Screen } from "../components/Screen";
+import { Action, nav, useActions } from "../nav";
 import {
   DrivePlan, formatBytes, formatEta, ImportItem, ImportProgress, isImportable, selectedBytes, statusLabel,
 } from "./importFormat";
@@ -80,50 +80,54 @@ function ImportRunning({ drive }: { drive: string }) {
   const percent = progress && progress.total_bytes > 0 ? Math.min(100, (progress.done_bytes / progress.total_bytes) * 100) : 0;
 
   if (progress && finished) {
+    const title = progress.cancelled ? "Importação cancelada" : "Importação concluída";
+    const count = progress.imported.length;
     return (
-      <>
-        <div class="top-bar"><h1>{progress.cancelled ? "Importação cancelada" : "Importação concluída"}</h1></div>
-        <div class="scroll">
-          {progress.imported.length > 0 && (
-            <>
-              <h2>{progress.imported.length} item(ns) importado(s)</h2>
-              <p>{progress.imported.join(", ")}</p>
+      <Screen title={title} note={count > 0 ? `${count} ${count === 1 ? "item" : "itens"}` : undefined} hints={[["confirm", "Concluir"]]}>
+        {count > 0 && (
+          <div class="result">
+            <Check on />
+            <div>
+              <h2>{progress.imported.join(", ")}</h2>
               <p class="muted">Jogos e capas já estão na biblioteca. ISOs e assets estão em Menu → Arquivos de jogos.</p>
-            </>
-          )}
-          {progress.cancelled && (
-            <p class="muted">O que já terminou foi mantido. Conecte o disco de novo para continuar de onde parou.</p>
-          )}
-          {progress.errors.length > 0 && (
-            <>
-              <h2>Não foi possível importar</h2>
-              {progress.errors.map((error) => <p class="error" key={error}>{error}</p>)}
-              <p class="muted">O disco pode ter sido removido. Conecte-o de novo para continuar de onde parou.</p>
-            </>
-          )}
-        </div>
-        <Hints items={[["confirm", "Concluir"]]} />
-      </>
+            </div>
+          </div>
+        )}
+        {progress.cancelled && (
+          <p class="rows-note">O que já terminou foi mantido. Conecte o disco de novo para continuar de onde parou.</p>
+        )}
+        {progress.errors.length > 0 && (
+          <section class="rows-group">
+            <h2>Não foi possível importar</h2>
+            {progress.errors.map((error) => <p class="rows-note error" key={error}>{error}</p>)}
+            <p class="rows-note">O disco pode ter sido removido. Conecte-o de novo para continuar de onde parou.</p>
+          </section>
+        )}
+      </Screen>
     );
   }
 
   return (
-    <>
-      <div class="top-bar"><h1>Importando de {drive}</h1></div>
-      <div class="session-screen">
-        <h2>{progress ? `${progress.current} (${progress.item_index} de ${progress.item_count})` : "Preparando…"}</h2>
-        <div class="progress-track"><div class="progress-fill" style={{ width: `${percent}%` }} /></div>
-        {progress && (
-          <p class="muted">
-            {formatBytes(progress.done_bytes)} de {formatBytes(progress.total_bytes)} · {formatBytes(progress.bytes_per_sec)}/s · falta {formatEta(progress.total_bytes - progress.done_bytes, progress.bytes_per_sec)}
-          </p>
-        )}
-        {cancelling && <p class="muted">Cancelando…</p>}
-      </div>
-      <Hints items={[["back", "Cancelar"]]} />
-    </>
+    <Screen
+      title="Importando jogos"
+      note={`De ${drive}`}
+      hints={[["back", "Cancelar"]]}
+      center
+    >
+      <h2>{progress ? progress.current : "Preparando…"}</h2>
+      <div class="progress-track"><div class="progress-fill" style={{ width: `${percent}%` }} /></div>
+      {progress && (
+        <p class="muted">
+          {progress.item_index} de {progress.item_count} · {formatBytes(progress.done_bytes)} de {formatBytes(progress.total_bytes)} · {formatBytes(progress.bytes_per_sec)}/s · falta {formatEta(progress.total_bytes - progress.done_bytes, progress.bytes_per_sec)}
+        </p>
+      )}
+      {cancelling && <p class="muted">Cancelando…</p>}
+    </Screen>
   );
 }
+
+/** O que cada pasta do dump traz. As demais são de emulador. */
+const KIND: Record<string, string> = { pc: "Jogo de PC", iso: "Arquivos de jogo", capas: "Capa e banner" };
 
 function ImportList({ plan }: { plan: DrivePlan }) {
   const [selected, setSelected] = useState(() => new Set(plan.items.filter(isImportable).map((i) => i.id)));
@@ -152,32 +156,33 @@ function ImportList({ plan }: { plan: DrivePlan }) {
     setSelected(next);
   };
 
+  const empty = plan.items.length === 0;
+  const hints: [Action, string][] = [["back", "Voltar"]];
+  if (selected.size > 0) hints.unshift(["menu", `Importar ${selected.size}`]);
+  if (!empty) hints.unshift(["confirm", "Marcar"]);
+  const note = `${formatBytes(selectedBytes(plan.items, selected))} de ${plan.drive} para ${plan.library_dir}`
+    + (plan.free_bytes !== null ? ` · ${formatBytes(plan.free_bytes)} livres` : "");
+
   return (
-    <>
-      <div class="top-bar"><h1>Importar de {plan.drive}</h1></div>
-      <p class="muted">
-        Destino: {plan.library_dir}
-        {plan.free_bytes !== null && ` · ${formatBytes(plan.free_bytes)} livres`}
-        {` · marcado: ${formatBytes(selectedBytes(plan.items, selected))}`}
-      </p>
-      <div class="scroll list">
-        {plan.items.length === 0 && <p class="muted">A pasta sofa\dump está vazia.</p>}
-        {plan.items.map((item) => (
-          <button key={item.id} onClick={() => press(item)}>
-            <span>
-              {isImportable(item) ? (selected.has(item.id) ? "☑ " : "☐ ") : ""}
-              {item.category === "iso" && <DiscIcon />}
-              {item.category === "capas" && <ImageIcon />}
-              {item.title}
-            </span>
-            <span class={item.status === "blocked" || item.status === "conflict" ? "detail error" : "detail"}>
-              {statusLabel(item)}
-            </span>
-          </button>
-        ))}
-      </div>
-      <Hints items={[["confirm", "Marcar / detalhes"], ["menu", "Importar marcados"], ["back", "Voltar"]]} />
-    </>
+    <Screen title="Importar jogos" note={note} hints={hints} center={empty}>
+      {empty && (
+        <>
+          <span class="system-icon import"><MosaicIcon name="import" /></span>
+          <h2>Nada para importar</h2>
+          <p class="muted">A pasta sofa\dump está vazia.</p>
+        </>
+      )}
+      {plan.items.map((item) => (
+        <button key={item.id} class={`row ${isImportable(item) ? "" : "faded"}`} onClick={() => press(item)}>
+          {isImportable(item) ? <Check on={selected.has(item.id)} /> : <span class="check none" />}
+          <span class="row-text">
+            <span class="row-label">{item.title}</span>
+            <span class="row-help">{KIND[item.category] ?? "Jogo de emulador"}</span>
+          </span>
+          <span class={`row-value ${item.status === "blocked" || item.status === "conflict" ? "error" : ""}`}>{statusLabel(item)}</span>
+        </button>
+      ))}
+    </Screen>
   );
 }
 

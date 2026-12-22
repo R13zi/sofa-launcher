@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { BatteryIcon } from "./Battery";
+import { MosaicIcon } from "./Icons";
 
 type ToastData = { id: number } & ({ kind: "battery"; percent: number } | { kind: "download"; title: string });
 type ToastContent = { kind: "battery"; percent: number } | { kind: "download"; title: string };
@@ -20,7 +21,7 @@ export function showDownloadToast(title: string): void {
 export function BatteryToastCard({ percent }: { percent: number }) {
   return (
     <div class="toast" role="alert">
-      <BatteryIcon battery={{ state: "battery", percent }} />
+      <span class="toast-icon"><BatteryIcon battery={{ state: "battery", percent }} /></span>
       <div>
         <strong>Bateria do controle baixa</strong>
         <span>{percent}% restantes. Conecte o cabo ou troque as pilhas.</span>
@@ -32,10 +33,7 @@ export function BatteryToastCard({ percent }: { percent: number }) {
 export function DownloadToastCard({ title }: { title: string }) {
   return (
     <div class="toast ok" role="status">
-      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9.5" />
-        <path d="M7.5 12.5l3 3 6-6.5" />
-      </svg>
+      <span class="toast-icon"><MosaicIcon name="check" /></span>
       <div>
         <strong>Download concluído</strong>
         <span>{title} está pronto para jogar.</span>

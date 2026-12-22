@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { call, GameView } from "../api";
 import { MenuItem, openMenu, showError } from "../components/Dialog";
-import { Hints } from "../components/Hints";
+import { MosaicIcon } from "../components/Icons";
+import { LoadingScreen, Row, Screen } from "../components/Screen";
 import { nav } from "../nav";
 import { filesForGame, formatBytes, GameFilesEntry } from "./importFormat";
 
@@ -86,28 +87,34 @@ export function GameFilesScreen() {
     call<GameFilesEntry[]>("game_files_list").then(setEntries).catch(showError);
   }, []);
 
-  if (!entries) return <p class="muted">Carregando…</p>;
+  if (!entries) return <LoadingScreen title="Arquivos de jogos" />;
 
+  const empty = entries.length === 0;
   return (
-    <>
-      <div class="top-bar"><h1>Arquivos de jogos</h1></div>
-      <p class="muted">ISOs e pastas de assets que os jogos pedem depois, como nos decomps.</p>
-      <div class="scroll list">
-        {entries.length === 0 && (
-          <p class="muted">Nada aqui ainda. Coloque os arquivos em sofa\dump\iso\NOME_DO_JOGO no disco externo e importe.</p>
-        )}
-        {entries.map((entry) => (
-          <button key={entry.path} onClick={() => openGameFilesEntry(entry)}>
-            <span>{entry.name}</span>
-            <span class="detail">
-              {entry.main_files.length > 0 ? `${entry.main_files.length} imagem(ns) · ` : ""}
-              {entry.file_count} arquivo(s) · {formatBytes(entry.size)}
-            </span>
-          </button>
-        ))}
-      </div>
-      <Hints items={[["confirm", "Ver opções"], ["back", "Voltar"]]} />
-    </>
+    <Screen
+      title="Arquivos de jogos"
+      note="ISOs e pastas que os jogos pedem depois"
+      hints={empty ? [["back", "Voltar"]] : [["confirm", "Ver opções"], ["back", "Voltar"]]}
+      center={empty}
+    >
+      {empty && (
+        <>
+          <span class="system-icon"><MosaicIcon name="disc" /></span>
+          <h2>Nada aqui ainda</h2>
+          <p class="muted">Coloque os arquivos em sofa\dump\iso\NOME_DO_JOGO no disco externo e importe.</p>
+        </>
+      )}
+      {entries.map((entry) => (
+        <Row
+          key={entry.path}
+          icon="disc"
+          label={entry.name}
+          help={`${entry.main_files.length > 0 ? `${entry.main_files.length} imagem(ns) · ` : ""}${entry.file_count} arquivo(s)`}
+          value={formatBytes(entry.size)}
+          onClick={() => openGameFilesEntry(entry)}
+        />
+      ))}
+    </Screen>
   );
 }
 

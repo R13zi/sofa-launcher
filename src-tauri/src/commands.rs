@@ -36,7 +36,7 @@ pub fn library_list(state: St) -> Vec<GameView> {
         .lock()
         .unwrap()
         .iter()
-        .map(|g| store.view(g, local.cover(&g.id, &g.title), local.hero(&g.id, &g.title)))
+        .map(|g| local.view(&store, g))
         .collect()
 }
 
