@@ -15,6 +15,8 @@ pub struct Meta {
     pub art: Option<String>,
     /// Banner escolhido nos detalhes do jogo.
     pub hero: Option<String>,
+    /// Jogo do SteamGridDB escolhido em "Procurar imagens", quando o automático não serve.
+    pub sgdb: Option<u64>,
     /// Arquivo passado ao jogo ao iniciar, como a ISO de um decomp.
     pub launch_file: Option<String>,
     /// Tira a borda da janela do jogo e estica até a tela (veja `borderless.rs`).
@@ -130,6 +132,10 @@ impl Store {
     /// Se a capa foi escolhida nos detalhes do jogo.
     pub fn has_chosen_art(&self, game_id: &str) -> bool {
         self.meta.get(game_id).is_some_and(|m| m.art.is_some())
+    }
+
+    pub fn sgdb_id(&self, game_id: &str) -> Option<u64> {
+        self.meta.get(game_id)?.sgdb
     }
 
     /// Banner: o escolhido, depois o importado ou baixado (`local_hero`), depois o da Steam.

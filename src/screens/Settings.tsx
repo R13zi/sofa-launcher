@@ -69,6 +69,21 @@ function chooseMonitor(monitors: MonitorInfo[], chosen: string | null, onDone: (
   );
 }
 
+/** Pede a chave do SteamGridDB e já busca as imagens que faltam. */
+export function askArtKey(onSaved?: () => void): void {
+  openKeyboard({
+    title: "Chave da API do SteamGridDB",
+    secret: true,
+    onDone: (key) => {
+      if (!key.trim()) return;
+      call("art_key_save", { key }).then(() => {
+        onSaved?.();
+        return call("art_fetch");
+      }).catch(showError);
+    },
+  });
+}
+
 type Section = "general" | "look" | "games" | "accounts" | "moonlight";
 
 const SECTIONS: { id: Section; label: string; icon: MosaicIconName }[] = [
@@ -148,7 +163,7 @@ export function Settings() {
 
   const imagesNote = progress
     ? `${progress.finished ? "Concluído" : "Baixando"}: ${progress.done} de ${progress.total}, ${progress.found} encontrada(s)${progress.error ? `. ${progress.error}` : ""}`
-    : "Capas, capas quadradas e banners";
+    : "Se vier o jogo errado, use Capa e banner → Procurar imagens na tela dele.";
 
   return (
     <Screen
@@ -248,16 +263,9 @@ export function Settings() {
           <>
             <Row
               label="Chave do SteamGridDB"
-              help="Para baixar capas e banners. Gratuita em steamgriddb.com, em Preferences → API."
+              help="Busca sozinha a capa e o banner de cada jogo novo. Gratuita em steamgriddb.com, em Preferences → API."
               value={hasKey ? "Configurada" : "Não configurada"}
-              onClick={() => openKeyboard({
-                title: "Chave da API do SteamGridDB",
-                secret: true,
-                onDone: (key) => {
-                  if (!key.trim()) return;
-                  call("art_key_save", { key }).then(() => setHasKey(true)).catch(showError);
-                },
-              })}
+              onClick={() => askArtKey(() => setHasKey(true))}
             />
             <Row
               label="Baixar imagens que faltam"

@@ -47,13 +47,14 @@ const emulators = [
 ];
 
 const importItem = (id: string, title: string, status: string, pending: number, extra: object = {}) => ({
-  id, title, category: id.split("/")[0], status, problem: null, size: pending, pending_bytes: pending, exe: null, exe_options: [], ...extra,
+  id, title, category: id.split("/")[0], status, problem: null, size: pending, pending_bytes: pending, exe: null, exe_options: [], in_place: false, ...extra,
 });
 
 const GB = 1024 ** 3;
 const mockStart = Date.now();
 const mockImportPlans = [{
   drive: "E:\\",
+  folder: false,
   free_bytes: 200 * GB,
   library_dir: "C:\\Users\\Teste\\Games\\Sofa",
   items: [
@@ -66,6 +67,18 @@ const mockImportPlans = [{
     importItem("pc/conflito", "Conflito", "conflict", 0, { problem: "a.pak já existe na biblioteca com outro tamanho. Nada foi sobrescrito." }),
   ],
 }];
+const mockFolderPlan = (path: string) => ({
+  drive: path,
+  folder: true,
+  free_bytes: null,
+  library_dir: "C:\\Users\\Teste\\Games\\Sofa",
+  items: [
+    importItem("c:\\jogos\\hades", "Hades", "new", 0, { category: "pc", in_place: true, size: 14 * GB }),
+    importItem("c:\\jogos\\celeste", "Celeste", "needs_exe", 0, { category: "pc", in_place: true, size: 1.2 * GB, exe_options: ["Celeste.exe", "editor.exe"] }),
+    importItem("roms/cemu+generic", "Jogos: 4 jogos de emulador", "needs_exe", 0, { category: "roms", in_place: true, exe_options: ["cemu", "generic"] }),
+    importItem("c:\\jogos\\portal", "Portal", "done", 0, { category: "pc", in_place: true, size: 8 * GB }),
+  ],
+});
 let importCancelled = false;
 let mockSunshine = false;
 let mockSunshineFollows = false;
@@ -256,11 +269,16 @@ export function mockInvoke(command: string, args: Record<string, unknown>): unkn
     case "volume_set_mute": mockVolume.muted = args.muted as boolean; return null;
     case "clipboard_copy": mockClipboard = args.text as string; (window as unknown as { sofaClipboard: string }).sofaClipboard = mockClipboard; return null;
     case "import_scan": return mockImportPlans;
+    case "import_scan_folder": return new Promise((resolve) => setTimeout(() => resolve(mockFolderPlan(args.path as string)), 500));
+    case "title_suggest": return "Hollow Knight";
+    case "art_search": return new Promise((resolve) => setTimeout(() => resolve(args.term === "nada" ? [] : [
+      { id: 1, name: "Hollow Knight", year: 2017 }, { id: 2, name: "Hollow Knight: Silksong", year: 2025 }, { id: 3, name: "Hollow", year: null },
+    ]), 400));
     case "import_cancel": importCancelled = true; return null;
     case "import_start": {
       importCancelled = false;
       const ids = args.ids as string[];
-      const items = mockImportPlans[0].items.filter((i) => ids.includes(i.id));
+      const items = (args.folder ? mockFolderPlan("") : mockImportPlans[0]).items.filter((i) => ids.includes(i.id));
       const total = items.reduce((sum, i) => sum + i.pending_bytes, 0);
       let step = 0;
       const base = { total_bytes: total, bytes_per_sec: 50 * 1024 * 1024, item_count: items.length, cancelled: false, imported: [], errors: [] };

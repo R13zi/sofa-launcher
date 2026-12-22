@@ -8,6 +8,8 @@ export interface ImportItem {
   pending_bytes: number;
   exe: string | null;
   exe_options: string[];
+  /** Usado de onde está, sem copiar. */
+  in_place: boolean;
 }
 
 export interface DrivePlan {
@@ -15,6 +17,8 @@ export interface DrivePlan {
   items: ImportItem[];
   free_bytes: number | null;
   library_dir: string;
+  /** Uma pasta deste computador, e não um SSD ou pendrive. */
+  folder: boolean;
 }
 
 export interface ImportProgress {
@@ -67,7 +71,17 @@ export function formatEta(remainingBytes: number, bytesPerSec: number): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+/** Jogos de emulador de uma pasta: a escolha é o emulador, não o `.exe`. */
+export const isRoms = (item: ImportItem) => item.category === "roms";
+
 export function statusLabel(item: ImportItem): string {
+  if (item.in_place) {
+    switch (item.status) {
+      case "new": return isRoms(item) ? "Adicionar a pasta" : formatBytes(item.size);
+      case "needs_exe": return isRoms(item) ? "Escolher o emulador" : `${formatBytes(item.size)} · escolher .exe`;
+      case "done": return "Já está na biblioteca";
+    }
+  }
   switch (item.status) {
     case "new": return formatBytes(item.pending_bytes);
     case "needs_exe": return `${formatBytes(item.pending_bytes)} · escolher .exe`;

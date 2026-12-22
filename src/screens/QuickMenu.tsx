@@ -10,7 +10,7 @@ import { isLight, setLight } from "../theme";
 import { Emulators } from "./Emulators";
 import { openGameFilesScreen } from "./GameFiles";
 import { openImport } from "./ImportScreen";
-import { Settings } from "./Settings";
+import { askArtKey, Settings } from "./Settings";
 import { openDownloads } from "./Downloads";
 import { openStorage } from "./Storage";
 import { checkForUpdates } from "./Updates";
@@ -21,19 +21,30 @@ export async function refreshLibrary(): Promise<void> {
   window.dispatchEvent(new Event("sofa-library-changed"));
 }
 
+/** Sem a chave não há como buscar imagens; oferece configurar na hora. */
+function offerArtKey(): void {
+  openMenu("Jogo adicionado", [
+    { label: "Configurar agora", onClick: () => askArtKey() },
+    { label: "Agora não", onClick: () => {} },
+  ], "Para a capa e o banner virem sozinhos, o Sofa precisa da chave gratuita do SteamGridDB (steamgriddb.com → Preferences → API).");
+}
+
 export function addGame(): void {
   openFileBrowser({
     title: "Escolher o .exe do jogo",
     exts: ["exe"],
-    onPick: (path) => {
-      const stem = path.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") ?? "";
+    onPick: async (path) => {
+      const stem = await call<string>("title_suggest", { path }).catch(() => "")
+        || (path.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") ?? "");
       openKeyboard({
         title: "Nome do jogo",
         initial: stem,
         onDone: async (title) => {
           try {
             await call("manual_add", { title: title.trim() || stem, path });
+            // A atualização da biblioteca já busca a capa e o banner do jogo novo.
             await refreshLibrary();
+            if (!(await call<boolean>("art_key_status"))) offerArtKey();
           } catch (e) {
             showError(e);
           }
@@ -87,7 +98,7 @@ export async function openQuickMenu(): Promise<void> {
   } else {
     items.push(
       ...appearanceItems(),
-      { label: "Importar jogos (SSD ou pendrive)", onClick: () => void openImport() },
+      { label: "Importar jogos (pasta, SSD ou pendrive)", onClick: openImport },
       { label: "Adicionar jogo (.exe)", onClick: addGame },
       { label: "Emuladores", onClick: () => nav.push(<Emulators />) },
       { label: "Downloads", detail: downloading > 0 ? () => `${downloading} baixando` : undefined, onClick: openDownloads },

@@ -60,7 +60,8 @@ Ao digitar, o texto vem do teclado físico, com acentos. Enter conclui e Esc can
 ## Visual
 
 - **Início:** um mosaico de blocos montado pelo Sofa. O último jogo fica no bloco maior, depois vêm os recentes e os favoritos; os demais só completam as duas primeiras páginas, porque a aba Todos mostra a biblioteca inteira. Um jogo com mais de uma hora jogada e parado há um mês ganha o selo "Faz um tempo…". Para virar a página, ande para o lado a partir da borda.
-- **Capas quadradas:** os blocos usam capas quadradas do SteamGridDB, baixadas em Configurações → Imagens e contas → Baixar imagens que faltam. Sem elas, o Sofa recorta a capa vertical. Uma capa escolhida na tela do jogo ou importada vale mais do que a quadrada.
+- **Imagens automáticas:** com a chave gratuita do SteamGridDB em Configurações, o Sofa busca pelo nome a capa e o banner de cada jogo novo, seja importado, adicionado pelo `.exe` ou instalado por uma loja. Se o nome do arquivo não bastar, ele tenta as palavras separadas (`EldenRing`) e o nome da pasta. Se vier o jogo errado ou nada, use **Capa e banner → Procurar imagens** na tela do jogo e escolha o certo.
+- **Capas quadradas:** os blocos usam capas quadradas do SteamGridDB, que vêm junto com as outras imagens. Sem elas, o Sofa recorta a capa vertical. Uma capa escolhida na tela do jogo ou importada vale mais do que a quadrada.
 - **Aparência e sons:** o modo claro ou escuro e os sons da navegação são trocados no menu ou em Configurações.
 
 ## PC da sala
@@ -91,6 +92,13 @@ Alguns jogos ficam com a imagem preta no Moonlight quando estão em tela cheia (
 
 Abrir o `sofa.exe` com o Sofa já aberto, por qualquer caminho, traz o launcher para a frente, a não ser que um jogo ou o modo desktop esteja na tela.
 
+## Importar jogos
+
+Menu → **Importar jogos** (ou o bloco Importar) oferece duas formas:
+
+- **De uma pasta deste PC:** para quem guarda tudo no mesmo computador. Escolha a pasta de um jogo ou uma pasta com vários. Nada é copiado nem alterado: a biblioteca aponta para onde os jogos já estão. Pastas com jogos de emulador entram no emulador cadastrado que abre aqueles arquivos; se mais de um abre, o Sofa pergunta. Ao mudar a pasta de lugar, é preciso adicionar de novo.
+- **De um SSD ou pendrive:** copia os jogos de um disco externo para este PC, como descrito a seguir.
+
 ## Importar jogos por SSD ou pendrive
 
 Prepare os jogos em outro computador, em uma pasta `sofa\dump` na raiz do disco:
@@ -110,7 +118,7 @@ X:\sofa\dump\
              Outro Jogo.png
 ```
 
-Ao conectar o disco, o Sofa avisa se houver jogos novos. Também dá para abrir por Menu → Importar jogos. Para escolher onde os jogos ficam, vá em Configurações → Jogos → Pasta dos jogos importados (padrão: `%USERPROFILE%\Games\Sofa`).
+Ao conectar o disco, o Sofa avisa se houver jogos novos. Também dá para abrir por Menu → Importar jogos → De um SSD ou pendrive. Para escolher onde os jogos ficam, vá em Configurações → Jogos → Pasta dos jogos importados (padrão: `%USERPROFILE%\Games\Sofa`).
 
 - **Pastas de emulador:** o nome precisa ser o id do emulador cadastrado no Sofa. Valem arquivos soltos com as extensões dele ou pastas de jogo inteiras.
 - **`pc\`:** cada subpasta é um jogo e é copiada inteira, e a biblioteca aponta para o `.exe` da cópia. Um `.exe` solto em `pc\` não é importado.

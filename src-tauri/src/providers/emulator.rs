@@ -170,12 +170,14 @@ fn scan_files(emu: &Emulator) -> Vec<Game> {
     dirs.dedup();
 
     let mut games = vec![];
+    // Uma pasta cadastrada pode estar dentro de outra.
+    let mut seen = std::collections::HashSet::new();
     for dir in dirs {
         let mut files = vec![];
         walk_files(Path::new(&dir), 4, &mut files);
         for file in files {
             let ext = file.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if !exts.contains(&ext) {
+            if !exts.contains(&ext) || !seen.insert(file.to_string_lossy().to_lowercase()) {
                 continue;
             }
             // Jogo do Wii U descompactado: o título é a pasta acima de `code`.
@@ -330,7 +332,8 @@ mod tests {
         std::fs::write(root.join("leia.txt"), b"").unwrap();
 
         let mut emu = preset("cemu", r"C:\nao-existe\Cemu.exe");
-        emu.rom_dirs = vec![root.to_string_lossy().into_owned()];
+        // A subpasta repetida não duplica os jogos.
+        emu.rom_dirs = vec![root.to_string_lossy().into_owned(), root.join("Mario (USA)").to_string_lossy().into_owned()];
         let mut titles: Vec<String> = scan(&emu).into_iter().map(|g| g.title).collect();
         titles.sort();
         assert_eq!(titles, vec!["Mario", "Zelda"]);

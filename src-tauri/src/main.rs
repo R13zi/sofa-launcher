@@ -15,6 +15,7 @@ mod providers;
 mod session;
 mod storage;
 mod sunshine;
+mod titles;
 mod volume;
 
 use std::sync::atomic::AtomicBool;
@@ -128,6 +129,7 @@ fn main() {
             session::spawn_monitor(app.handle().clone(), state.clone());
             importer::spawn_detector(app.handle().clone(), state.clone());
             download_watch::spawn(app.handle().clone(), state.clone());
+            art::fetch_at_start(app.handle().clone(), state.clone());
             std::thread::spawn(sunshine::start_with_sofa);
             if from_autostart {
                 session::spawn_autostart_guard(app.handle().clone(), state.clone());
@@ -155,8 +157,10 @@ fn main() {
             commands::emulator_update,
             commands::emulator_remove,
             commands::manual_add,
+            commands::title_suggest,
             commands::manual_remove,
             commands::import_scan,
+            commands::import_scan_folder,
             commands::import_start,
             commands::import_cancel,
             commands::update_check,
@@ -199,6 +203,8 @@ fn main() {
             commands::art_key_status,
             commands::art_key_save,
             commands::art_fetch,
+            commands::art_search,
+            commands::art_use,
             commands::autostart_get,
             commands::autostart_set,
             commands::swap_confirm_get,

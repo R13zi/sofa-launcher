@@ -62,6 +62,7 @@ pub fn spawn(app: AppHandle, state: Arc<AppState>) {
             }
             crate::commands::rescan(&state);
             let _ = app.emit("library-changed", ());
+            crate::art::fetch_new(app.clone(), state.clone());
             // Sumiu da lista e não está na biblioteca: foi cancelado ou desinstalado, não concluído.
             let installed: Vec<Done> = {
                 let games = state.games.lock().unwrap();

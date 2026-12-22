@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { filesForGame, formatBytes, formatEta, ImportItem, isImportable, selectedBytes, statusLabel } from "./importFormat";
 
 const item = (id: string, status: ImportItem["status"], pending = 0): ImportItem => ({
-  id, title: id, category: "pc", status, problem: null, size: pending, pending_bytes: pending, exe: null, exe_options: [],
+  id, title: id, category: "pc", status, problem: null, size: pending, pending_bytes: pending, exe: null, exe_options: [], in_place: false,
 });
 
 describe("formatação da importação", () => {
@@ -34,6 +34,15 @@ describe("formatação da importação", () => {
     for (const status of ["done", "conflict", "blocked"] as const) {
       expect(isImportable(item("a", status))).toBe(false);
     }
+  });
+
+  it("numa pasta deste computador, não fala em copiar", () => {
+    const local = (status: ImportItem["status"], category = "pc") => ({ ...item("a", status), size: 1024, category, in_place: true });
+    expect(statusLabel(local("new"))).toBe("1,0 KB");
+    expect(statusLabel(local("needs_exe"))).toBe("1,0 KB · escolher .exe");
+    expect(statusLabel(local("needs_exe", "roms"))).toBe("Escolher o emulador");
+    expect(statusLabel(local("done"))).toBe("Já está na biblioteca");
+    expect(statusLabel(local("blocked"))).toBe("Não pode ser importado");
   });
 
   it("descreve o estado e soma só o que foi marcado", () => {

@@ -4,7 +4,8 @@ use crate::library::{scan_all, GameView, Meta};
 use crate::providers::emulator::{preset, Emulator};
 use crate::providers::manual::ManualGame;
 use crate::session::{self, SessionInfo};
-use crate::{art, credentials, importer, input, overlay, AppState};use serde::Serialize;
+use crate::{art, credentials, importer, input, overlay, titles, AppState};
+use serde::Serialize;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -41,8 +42,9 @@ pub fn library_list(state: St) -> Vec<GameView> {
 }
 
 #[tauri::command(async)]
-pub fn library_refresh(state: St) {
+pub fn library_refresh(app: AppHandle, state: St) {
     rescan(&state);
+    art::fetch_new(app, state.inner().clone());
 }
 
 #[tauri::command]
@@ -162,6 +164,12 @@ pub fn manual_add(state: St, title: String, path: String) -> Result<(), String> 
     store.save().map_err(|e| e.to_string())
 }
 
+/// Nome sugerido para um `.exe`, tirado da pasta do jogo quando dá.
+#[tauri::command]
+pub fn title_suggest(path: String) -> String {
+    titles::suggest(&path)
+}
+
 #[tauri::command]
 pub fn manual_remove(state: St, game_id: String) -> Result<(), String> {
     let id = game_id.strip_prefix("manual:").ok_or("Não é um jogo manual")?;
@@ -177,15 +185,22 @@ pub fn import_scan(state: St) -> Vec<importer::DrivePlan> {
     importer::scan_drives(&state)
 }
 
+/// O que há numa pasta deste computador. Nada é copiado: os jogos são usados de onde estão.
+#[tauri::command(async)]
+pub fn import_scan_folder(state: St, path: String) -> importer::DrivePlan {
+    importer::scan_folder(&state, Path::new(&path))
+}
+
 #[tauri::command(async)]
 pub fn import_start(
     app: AppHandle,
     state: St,
     drive: String,
+    folder: bool,
     ids: Vec<String>,
     choices: HashMap<String, String>,
 ) -> Result<(), String> {
-    importer::start(app, state.inner().clone(), drive, ids, choices)
+    importer::start(app, state.inner().clone(), drive, folder, ids, choices)
 }
 
 #[tauri::command]
@@ -710,6 +725,25 @@ pub fn art_key_save(key: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn art_fetch(app: AppHandle, state: St) {
     art::fetch_missing(app, state.inner().clone());
+}
+
+/// Jogos do SteamGridDB com este nome, para a pessoa apontar o certo.
+#[tauri::command(async)]
+pub fn art_search(term: String) -> Result<Vec<art::Found>, String> {
+    let key = credentials::load().ok_or("Configure a chave do SteamGridDB em Configurações.")?;
+    art::search(term.trim(), &key)
+}
+
+/// Passa a usar as imagens deste jogo do SteamGridDB, no lugar das atuais.
+#[tauri::command(async)]
+pub fn art_use(app: AppHandle, state: St, id: String, sgdb: u64) -> Result<(), String> {
+    with_meta(&state, &id, |m| {
+        m.sgdb = Some(sgdb);
+        m.art = None;
+        m.hero = None;
+    })?;
+    art::fetch_new(app, state.inner().clone());
+    Ok(())
 }
 
 // ---- Configurações e sistema ----

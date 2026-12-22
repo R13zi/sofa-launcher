@@ -82,6 +82,13 @@ export interface MonitorInfo {
   primary: boolean;
 }
 
+/** Um jogo do SteamGridDB, para escolher de onde vêm as imagens. */
+export interface ArtMatch {
+  id: number;
+  name: string;
+  year: number | null;
+}
+
 /** Sunshine (servidor do Moonlight) neste PC e se o Sofa está na lista dele. */
 export interface SunshineStatus {
   installed: boolean;

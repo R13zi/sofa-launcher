@@ -1,13 +1,15 @@
 //! Importa jogos de `<unidade>:\sofa\dump` para a biblioteca local.
 //! Só essa pasta é lida, nada no disco externo é alterado e nenhum arquivo importado é executado.
+//! Também adiciona jogos de uma pasta deste computador, sem copiar: eles são usados de onde estão.
 
 use crate::library::Store;
-use crate::providers::emulator::{clean_title, parse_sfo, ps3_layout};
+use crate::providers::emulator::{clean_title, parse_sfo, ps3_layout, Emulator};
 use crate::providers::manual::ManualGame;
+use crate::providers::Launch;
 use crate::session::path_in_dir;
-use crate::{art, input, AppState};
+use crate::{art, input, titles, AppState};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +26,15 @@ const DISC_IMAGE_EXTS: &[&str] = &[
     "iso", "rvz", "gcm", "gcz", "wbfs", "ciso", "wia", "wad", "dol", "bin", "cue", "img", "chd", "cso", "nds", "3ds", "cia", "n64",
     "z64", "v64", "nsp", "xci", "wua", "wud", "wux", "xiso",
 ];
+/// Item de uma pasta com jogos de emulador; a escolha é o emulador quando há mais de um possível.
+pub const ROMS_CATEGORY: &str = "roms";
+/// Pastas do Windows que aparecem ao escolher a raiz de um disco.
+const SYSTEM_DIRS: &[&str] = &[
+    "windows", "programdata", "users", "recovery", "perflogs", "$recycle.bin", "system volume information", "config.msi", "msocache",
+    "program files", "program files (x86)", "windowsapps",
+];
+/// Até onde procurar jogos de emulador, como a varredura da biblioteca faz.
+const ROM_DEPTH: u8 = 4;
 const MAX_MAIN_FILES: usize = 8;
 /// Pastas de jogos são montadas aqui e só entram na biblioteca quando completas.
 const STAGING_DIR: &str = ".sofa-staging";
@@ -62,6 +73,8 @@ pub struct ImportItem {
     pub pending_bytes: u64,
     pub exe: Option<String>,
     pub exe_options: Vec<String>,
+    /// Usado de onde está, sem copiar.
+    pub in_place: bool,
     #[serde(skip)]
     args: Vec<String>,
     #[serde(skip)]
@@ -192,6 +205,7 @@ fn blocked(category: &str, name: &str, title: String, problem: String) -> Import
         pending_bytes: 0,
         exe: None,
         exe_options: vec![],
+        in_place: false,
         args: vec![],
         cwd: None,
         src_root: PathBuf::new(),
@@ -311,6 +325,35 @@ fn finish_item(mut item: ImportItem, store: &Store) -> ImportItem {
     item
 }
 
+/// Preenche o executável do item, ou o motivo de não poder ser importado.
+fn apply_exe(item: &mut ImportItem, folder: &Path) {
+    let rels: Vec<String> = item.files.iter().map(|f| f.rel.to_string_lossy().into_owned()).collect();
+    let json = std::fs::read_to_string(folder.join("sofa.json")).ok();
+    match pick_exe(&rels, json.as_deref()) {
+        ExePick::Chosen { exe, title, args, cwd } => {
+            if let Some(title) = title {
+                item.title = title;
+            }
+            item.exe = Some(exe);
+            item.args = args;
+            item.cwd = cwd;
+        }
+        ExePick::Choose(options) => item.exe_options = options,
+        ExePick::OnlyInstallers => {
+            item.status = Status::Blocked;
+            item.problem = Some("Só encontrei instaladores. O jogo precisa estar pronto para rodar, e instaladores nunca são executados.".into());
+        }
+        ExePick::NoExe => {
+            item.status = Status::Blocked;
+            item.problem = Some("Nenhum .exe encontrado nesta pasta.".into());
+        }
+        ExePick::Invalid(message) => {
+            item.status = Status::Blocked;
+            item.problem = Some(message);
+        }
+    }
+}
+
 fn plan_pc(dir: &Path, library: &Path) -> Vec<ImportItem> {
     let mut items = vec![];
     for (name, path, kind) in entries_of(dir) {
@@ -330,31 +373,7 @@ fn plan_pc(dir: &Path, library: &Path) -> Vec<ImportItem> {
             items.push(item);
             continue;
         }
-        let rels: Vec<String> = item.files.iter().map(|f| f.rel.to_string_lossy().into_owned()).collect();
-        let json = std::fs::read_to_string(path.join("sofa.json")).ok();
-        match pick_exe(&rels, json.as_deref()) {
-            ExePick::Chosen { exe, title, args, cwd } => {
-                if let Some(title) = title {
-                    item.title = title;
-                }
-                item.exe = Some(exe);
-                item.args = args;
-                item.cwd = cwd;
-            }
-            ExePick::Choose(options) => item.exe_options = options,
-            ExePick::OnlyInstallers => {
-                item.status = Status::Blocked;
-                item.problem = Some("Só encontrei instaladores. O jogo precisa estar pronto para rodar, e instaladores nunca são executados.".into());
-            }
-            ExePick::NoExe => {
-                item.status = Status::Blocked;
-                item.problem = Some("Nenhum .exe encontrado nesta pasta.".into());
-            }
-            ExePick::Invalid(message) => {
-                item.status = Status::Blocked;
-                item.problem = Some(message);
-            }
-        }
+        apply_exe(&mut item, &path);
         items.push(item);
     }
     items
@@ -425,6 +444,147 @@ fn plan_covers(dir: &Path, library: &Path) -> Vec<ImportItem> {
             items.push(item);
         }
     }
+    items
+}
+
+/// Um jogo de PC usado de onde está: "copiar" vira só cadastrar.
+fn game_in_place(folder: &Path) -> ImportItem {
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut item = dir_item("pc", &name, titles::tidy_title(&name), folder, Path::new(""));
+    item.id = folder.to_string_lossy().to_lowercase();
+    item.in_place = true;
+    item.dest_root = folder.to_path_buf();
+    item.staging = None;
+    if item.status != Status::Blocked {
+        apply_exe(&mut item, folder);
+    }
+    item
+}
+
+fn has_game_exe(dir: &Path) -> bool {
+    entries_of(dir).iter().any(|(name, _, kind)| kind.is_file() && is_exe(name) && !is_non_game_exe(name))
+}
+
+fn count_roms(emu: &Emulator, dir: &Path, depth: u8, found: &mut HashSet<PathBuf>) {
+    for (name, path, kind) in entries_of(dir) {
+        if kind.is_dir() {
+            if depth > 0 {
+                count_roms(emu, &path, depth - 1, found);
+            }
+        } else if let Some(ext) = Path::new(&name).extension().map(|x| x.to_string_lossy().to_lowercase()) {
+            let accepted = emu.exts.iter().any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(&ext));
+            // O `.rpx` do Wii U só é jogo dentro de `code`, como na varredura.
+            let in_code = dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("code"));
+            if accepted && (ext != "rpx" || in_code) {
+                found.insert(path);
+            }
+        }
+    }
+}
+
+/// Os jogos desta pasta que um emulador abre.
+fn roms_for(emu: &Emulator, folder: &Path) -> HashSet<PathBuf> {
+    let mut found = HashSet::new();
+    if emu.kind == "rpcs3" {
+        let children = entries_of(folder).into_iter().filter(|(_, _, kind)| kind.is_dir()).map(|(_, path, _)| path);
+        found.extend(std::iter::once(folder.to_path_buf()).chain(children).filter(|p| ps3_layout(p).is_some()));
+    } else {
+        count_roms(emu, folder, ROM_DEPTH, &mut found);
+    }
+    found
+}
+
+/// Um item por emulador; arquivos que servem a vários, como `.iso`, viram um item só com a escolha.
+fn roms_in_place(folder: &Path, store: &Store) -> Vec<ImportItem> {
+    let mut owners: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+    for (index, emu) in store.emulators.iter().enumerate() {
+        for rom in roms_for(emu, folder) {
+            owners.entry(rom).or_default().push(index);
+        }
+    }
+    let mut groups: BTreeMap<Vec<usize>, usize> = BTreeMap::new();
+    for emus in owners.into_values() {
+        *groups.entry(emus).or_default() += 1;
+    }
+    let shown = folder.to_string_lossy().into_owned();
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| shown.clone());
+    let added = |i: usize| store.emulators[i].rom_dirs.iter().any(|d| d.eq_ignore_ascii_case(&shown) || path_in_dir(&shown, d));
+    groups
+        .into_iter()
+        .map(|(emus, count)| {
+            let ids: Vec<String> = emus.iter().map(|&i| store.emulators[i].id.clone()).collect();
+            let who = if emus.len() == 1 { store.emulators[emus[0]].name.clone() } else { "emulador".into() };
+            let title = format!("{name}: {count} {} de {who}", if count == 1 { "jogo" } else { "jogos" });
+            let mut item = blocked(ROMS_CATEGORY, &ids.join("+"), title, String::new());
+            item.id = format!("{ROMS_CATEGORY}/{}/{}", ids.join("+"), shown.to_lowercase());
+            item.problem = None;
+            item.in_place = true;
+            item.dest_root = folder.to_path_buf();
+            item.status = if emus.iter().any(|&i| added(i)) {
+                Status::Done
+            } else if emus.len() > 1 {
+                Status::NeedsExe
+            } else {
+                Status::New
+            };
+            if emus.len() > 1 {
+                item.exe_options = ids;
+            } else {
+                item.exe = ids.into_iter().next();
+            }
+            item
+        })
+        .collect()
+}
+
+/// O que há numa pasta deste computador: a pasta de um jogo ou uma pasta com vários.
+/// Só lê; cada jogo continua onde está. `installed` são pastas de jogos que já estão na biblioteca.
+pub fn plan_folder(folder: &Path, store: &Store, installed: &[String]) -> Vec<ImportItem> {
+    let known = |item: &ImportItem| {
+        let dir = item.dest_root.to_string_lossy();
+        store.manual.iter().any(|m| path_in_dir(&m.path, &dir)) || installed.iter().any(|i| i.eq_ignore_ascii_case(&dir))
+    };
+    let settle = |mut item: ImportItem| {
+        if item.status == Status::Blocked {
+            return item;
+        }
+        item.status = if known(&item) {
+            Status::Done
+        } else if item.exe_options.is_empty() {
+            Status::New
+        } else {
+            Status::NeedsExe
+        };
+        item
+    };
+    if folder.file_name().is_some() && has_game_exe(folder) {
+        return vec![settle(game_in_place(folder))];
+    }
+    let children: Vec<(String, PathBuf)> = entries_of(folder)
+        .into_iter()
+        .filter(|(name, _, kind)| kind.is_dir() && !SYSTEM_DIRS.contains(&name.to_lowercase().as_str()))
+        .map(|(name, path, _)| (name, path))
+        .collect();
+    // `Jogo\bin\jogo.exe`: a pasta escolhida é o jogo, e não uma pasta com um jogo chamado "bin".
+    if folder.file_name().is_some() && children.iter().any(|(name, path)| titles::is_generic(name) && has_game_exe(path)) {
+        return vec![settle(game_in_place(folder))];
+    }
+    let mut items = roms_in_place(folder, store);
+    let is_emulator = |dir: &Path| {
+        let dir = dir.to_string_lossy();
+        store.emulators.iter().any(|e| path_in_dir(&e.exe, &dir))
+    };
+    for (_, path) in children {
+        if is_emulator(&path) {
+            continue;
+        }
+        let item = game_in_place(&path);
+        // Uma pasta sem nenhum `.exe` só não é um jogo de PC.
+        if item.status != Status::Blocked || item.files.iter().any(|f| is_exe(&f.rel.to_string_lossy())) {
+            items.push(settle(item));
+        }
+    }
+    items.sort_by_key(|i| i.title.to_lowercase());
     items
 }
 
@@ -591,6 +751,9 @@ fn remove_stale_parts(dir: &Path) {
 
 /// Copia um item. A origem é só lida; arquivos finais existentes nunca são sobrescritos.
 fn copy_item(item: &ImportItem, cancel: &AtomicBool, on_bytes: &mut dyn FnMut(u64)) -> Result<(), CopyError> {
+    if item.in_place {
+        return Ok(());
+    }
     let to_final = item.writes_to_final();
     let base = item.base().to_path_buf();
     std::fs::create_dir_all(&base).map_err(|e| failed(&base, e))?;
@@ -633,6 +796,15 @@ fn copy_item(item: &ImportItem, cancel: &AtomicBool, on_bytes: &mut dyn FnMut(u6
 /// Coloca o jogo copiado na biblioteca. O `.exe` cadastrado é o da cópia, nunca o do disco externo.
 fn register(store: &mut Store, item: &ImportItem, chosen_exe: Option<&str>) -> Result<(), String> {
     if item.category == ISO_CATEGORY || item.category == art::COVERS_DIR {
+        return Ok(());
+    }
+    if item.category == ROMS_CATEGORY {
+        let id = chosen_exe.or(item.exe.as_deref()).ok_or("Nenhum emulador escolhido.")?;
+        let emu = store.emulators.iter_mut().find(|e| e.id == id).ok_or("Emulador não encontrado.")?;
+        let dir = item.dest_root.to_string_lossy().into_owned();
+        if !emu.rom_dirs.iter().any(|d| d.eq_ignore_ascii_case(&dir)) {
+            emu.rom_dirs.push(dir);
+        }
         return Ok(());
     }
     if item.category == "pc" {
@@ -683,6 +855,29 @@ pub struct DrivePlan {
     pub items: Vec<ImportItem>,
     pub free_bytes: Option<u64>,
     pub library_dir: String,
+    /// Uma pasta deste computador, usada sem copiar.
+    pub folder: bool,
+}
+
+pub fn scan_folder(state: &AppState, folder: &Path) -> DrivePlan {
+    let store = state.store.lock().unwrap().clone();
+    let installed: Vec<String> = state
+        .games
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|g| match &g.launch {
+            Launch::Uri { watch_dir, .. } => Some(watch_dir.trim_end_matches('\\').to_string()),
+            Launch::Exec { .. } => None,
+        })
+        .collect();
+    DrivePlan {
+        drive: folder.to_string_lossy().into_owned(),
+        items: plan_folder(folder, &store, &installed),
+        free_bytes: None,
+        library_dir: store.library_dir(),
+        folder: true,
+    }
 }
 
 fn plan_for(state: &AppState, root: &Path) -> Option<DrivePlan> {
@@ -696,6 +891,7 @@ fn plan_for(state: &AppState, root: &Path) -> Option<DrivePlan> {
         items,
         free_bytes: free_bytes(&library),
         library_dir: library.to_string_lossy().into_owned(),
+        folder: false,
     })
 }
 
@@ -726,13 +922,18 @@ pub fn start(
     app: AppHandle,
     state: Arc<AppState>,
     drive: String,
+    folder: bool,
     ids: Vec<String>,
     choices: HashMap<String, String>,
 ) -> Result<(), String> {
     if state.session.lock().unwrap().is_some() {
         return Err("Feche o jogo antes de importar.".into());
     }
-    let plan = plan_for(&state, Path::new(&drive)).ok_or("Não encontrei a pasta sofa\\dump neste disco.")?;
+    let plan = if folder {
+        scan_folder(&state, Path::new(&drive))
+    } else {
+        plan_for(&state, Path::new(&drive)).ok_or("Não encontrei a pasta sofa\\dump neste disco.")?
+    };
     let wanted: HashSet<&String> = ids.iter().collect();
     let items: Vec<ImportItem> = plan.items.into_iter().filter(|i| wanted.contains(&i.id) && counts_as_new(i)).collect();
     if items.is_empty() {
@@ -740,9 +941,9 @@ pub fn start(
     }
     for item in &items {
         if item.status == Status::NeedsExe {
-            let choice = choices.get(&item.id).ok_or_else(|| format!("Escolha o executável de {}.", item.title))?;
+            let choice = choices.get(&item.id).ok_or_else(|| format!("Falta escolher como abrir {}.", item.title))?;
             if !item.exe_options.contains(choice) {
-                return Err(format!("Executável inválido para {}.", item.title));
+                return Err(format!("Escolha inválida para {}.", item.title));
             }
         }
     }
@@ -805,9 +1006,7 @@ pub fn start(
         progress.finished = true;
         let _ = app.emit("library-changed", ());
         let _ = app.emit("import-progress", progress);
-        if crate::credentials::load().is_some() {
-            art::fetch_missing(app.clone(), state.clone());
-        }
+        art::fetch_new(app.clone(), state.clone());
     });
     Ok(())
 }
@@ -1335,6 +1534,92 @@ mod tests {
     fn sem_pasta_iso_a_lista_fica_vazia() {
         let library = Temp::new("lib");
         assert!(list_game_files(&library.0).is_empty());
+    }
+
+    fn snapshot(root: &Path) -> Vec<(PathBuf, u64)> {
+        let (mut files, mut dirs) = (vec![], vec![]);
+        walk_tree(root, Path::new(""), &mut files, &mut dirs).unwrap();
+        let mut out: Vec<_> = files.into_iter().map(|f| (f.rel, f.size)).collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn pasta_com_varios_jogos_e_usada_sem_copiar() {
+        let folder = Temp::new("pasta");
+        folder.write("Hades-v1.3/Hades.exe", b"exe");
+        folder.write("Celeste/a.exe", b"a");
+        folder.write("Celeste/b.exe", b"b");
+        folder.write("Musicas/a.mp3", b"x");
+        folder.write("Instalador/setup.exe", b"exe");
+        let before = snapshot(&folder.0);
+        let mut store = Store::default();
+        let items = plan_folder(&folder.0, &store, &[]);
+        assert_eq!(items.len(), 3, "{items:?}");
+        assert_eq!(item(&items, "Instalador").status, Status::Blocked);
+        assert_eq!(item(&items, "Celeste").status, Status::NeedsExe);
+        let hades = item(&items, "Hades");
+        assert_eq!((hades.status, hades.pending_bytes), (Status::New, 0));
+
+        import(hades, &mut store, None);
+        import(item(&items, "Celeste"), &mut store, Some("b.exe"));
+        assert_eq!(store.manual[0].path, folder.0.join("Hades-v1.3").join("Hades.exe").to_string_lossy());
+        assert_eq!(store.manual[1].path, folder.0.join("Celeste").join("b.exe").to_string_lossy());
+        assert_ne!(store.manual[0].id, store.manual[1].id);
+        assert_eq!(snapshot(&folder.0), before, "nada muda na pasta");
+        let again = plan_folder(&folder.0, &store, &[]);
+        assert_eq!(item(&again, "Hades").status, Status::Done);
+        assert_eq!(item(&again, "Celeste").status, Status::Done);
+    }
+
+    #[test]
+    fn a_pasta_escolhida_pode_ser_o_proprio_jogo() {
+        for exe in ["jogo.exe", "bin/jogo.exe"] {
+            let folder = Temp::new("jogo");
+            folder.write(&format!("Hollow Knight/{exe}"), b"exe");
+            folder.write("Hollow Knight/dados/a.pak", b"x");
+            let items = plan_folder(&folder.0.join("Hollow Knight"), &Store::default(), &[]);
+            assert_eq!(items.len(), 1, "{items:?}");
+            assert_eq!(items[0].title, "Hollow Knight");
+            assert_eq!(items[0].status, Status::New);
+        }
+    }
+
+    #[test]
+    fn jogo_de_loja_na_pasta_ja_conta_como_adicionado() {
+        let folder = Temp::new("loja");
+        folder.write("Portal/portal.exe", b"exe");
+        let installed = vec![folder.0.join("Portal").to_string_lossy().into_owned()];
+        assert_eq!(plan_folder(&folder.0, &Store::default(), &installed)[0].status, Status::Done);
+    }
+
+    #[test]
+    fn pasta_de_jogos_de_emulador_entra_no_emulador_certo() {
+        let folder = Temp::new("roms");
+        folder.write("Mario.wua", b"rom");
+        folder.write("Zelda/code/game.rpx", b"rom");
+        folder.write("Wind Waker.iso", b"rom");
+        folder.write("leia.txt", b"x");
+        let mut store = store_with_cemu();
+        store.emulators.push(preset("dolphin", r"C:\nao-existe\Dolphin.exe"));
+        let mut other = preset("generic", r"C:\nao-existe\PCSX2.exe");
+        other.exts = strs(&["iso"]);
+        store.emulators.push(other);
+
+        let items = plan_folder(&folder.0, &store, &[]);
+        assert_eq!(items.len(), 2, "{items:?}");
+        let cemu = items.iter().find(|i| i.exe.as_deref() == Some("cemu")).unwrap();
+        assert!(cemu.title.ends_with("2 jogos de Cemu"), "{}", cemu.title);
+        let shared = items.iter().find(|i| i.status == Status::NeedsExe).unwrap();
+        assert_eq!(shared.exe_options, strs(&["dolphin", "generic"]));
+
+        import(cemu, &mut store, None);
+        import(shared, &mut store, Some("dolphin"));
+        let dir = folder.0.to_string_lossy().into_owned();
+        assert_eq!(store.emulators[0].rom_dirs, vec![dir.clone()]);
+        assert_eq!(store.emulators[1].rom_dirs, vec![dir]);
+        assert!(store.emulators[2].rom_dirs.is_empty());
+        assert!(plan_folder(&folder.0, &store, &[]).iter().all(|i| i.status == Status::Done));
     }
 
     #[test]

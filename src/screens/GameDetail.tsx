@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { artUrl, call, formatPlaytime, GameSize, GameView, on, sourceLabel, UpdateState } from "../api";
+import { ArtMatch, artUrl, call, formatPlaytime, GameSize, GameView, on, sourceLabel, UpdateState } from "../api";
 import { uninstallGame } from "./storeActions";
 import { describeUpdate, isInstalling, needsUpdate, updateProgress } from "./updateFormat";
+import { runBusy } from "../components/Busy";
 import { confirmAction, MenuItem, openMenu, showError } from "../components/Dialog";
 import { openFileBrowser } from "../components/FileBrowser";
 import { HeroArt } from "../components/HeroArt";
@@ -9,6 +10,7 @@ import { Hints } from "../components/Hints";
 import { MosaicIcon } from "../components/Icons";
 import { TileArt } from "../components/Tile";
 import { TopBar } from "../components/TopBar";
+import { openKeyboard } from "../components/VirtualKeyboard";
 import { nav, useActions } from "../nav";
 import { playSound } from "../sound";
 import { fileName, openGameFilesEntry } from "./GameFiles";
@@ -138,9 +140,36 @@ export function GameDetail({ gameId, initial, from }: { gameId: string; initial?
     onPick: (path) => change(command, { path }),
   });
 
+  /** Para quando a busca automática não achou ou trouxe as imagens de outro jogo. */
+  const searchImages = (initial: string) => openKeyboard({
+    title: "Nome do jogo no SteamGridDB",
+    initial,
+    onDone: async (text) => {
+      const term = text.trim();
+      if (!term) return;
+      try {
+        const found = await runBusy("Procurando…", () => call<ArtMatch[]>("art_search", { term }));
+        if (found.length === 0) {
+          openMenu("Nada encontrado", [
+            { label: "Tentar outro nome", onClick: () => searchImages(term) },
+            { label: "Voltar", onClick: () => {} },
+          ], `O SteamGridDB não tem um jogo chamado "${term}". O nome em inglês costuma funcionar melhor.`);
+          return;
+        }
+        openMenu("Qual é o jogo?", found.slice(0, 7).map((match) => ({
+          label: match.year ? `${match.name} (${match.year})` : match.name,
+          onClick: () => void change("art_use", { sgdb: match.id }),
+        })), "A capa e o banner passam a ser os deste jogo e chegam em alguns segundos.");
+      } catch (e) {
+        showError(e);
+      }
+    },
+  });
+
   const imageMenu = () => openMenu(
     "Capa e banner",
     [
+      { label: "Procurar imagens", detail: () => "SteamGridDB", onClick: () => searchImages(game.title) },
       { label: "Escolher capa", onClick: () => pickImage("Escolher capa", "set_art") },
       { label: "Escolher banner", onClick: () => pickImage("Escolher banner", "set_hero") },
       ...(game.custom_hero

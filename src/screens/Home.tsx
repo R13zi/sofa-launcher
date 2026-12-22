@@ -82,7 +82,7 @@ function GameTile({ game, block, autofocus, onSelect }: { game: GameView; block?
 const SYSTEM: Record<SystemId, { name: string; icon: "install" | "bag" | "import"; note: string }> = {
   downloads: { name: "Downloads", icon: "install", note: "Nada baixando agora" },
   install: { name: "Instalar", icon: "bag", note: "Jogos da sua conta" },
-  import: { name: "Importar", icon: "import", note: "SSD ou pendrive" },
+  import: { name: "Importar", icon: "import", note: "Pasta, SSD ou pendrive" },
 };
 
 function downloadsNote(list: Download[]): string {
@@ -228,7 +228,7 @@ export function Home() {
   const openSystem: Record<SystemId, () => void> = {
     downloads: openDownloads,
     install: () => goTab(INSTALL_TAB, 1),
-    import: () => void openImport(),
+    import: openImport,
   };
 
   const game = list.find((g) => g.id === currentId);
