@@ -513,7 +513,14 @@ pub fn sunshine_status() -> crate::sunshine::Status {
 /// Cadastra (ou tira) o Sofa na lista do Moonlight. O Windows pede permissão de administrador.
 #[tauri::command(async)]
 pub fn sunshine_register(register: bool) -> Result<crate::sunshine::Status, String> {
-    crate::sunshine::request(register)?;
+    crate::sunshine::request_register(register)?;
+    Ok(crate::sunshine::status())
+}
+
+/// Faz o Sunshine ligar e desligar com o Sofa. O Windows pede permissão de administrador.
+#[tauri::command(async)]
+pub fn sunshine_follow(follow: bool) -> Result<crate::sunshine::Status, String> {
+    crate::sunshine::request_follow(follow)?;
     Ok(crate::sunshine::status())
 }
 

@@ -84,6 +84,8 @@ export interface MonitorInfo {
 export interface SunshineStatus {
   installed: boolean;
   registered: boolean;
+  /** O Sunshine liga e desliga junto com o Sofa. */
+  follows: boolean;
 }
 
 export interface Download {

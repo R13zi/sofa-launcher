@@ -86,6 +86,11 @@ fn main() {
         std::process::exit(code);
     }
 
+    // Deixada pelo Sofa ao fechar: desliga o Sunshine depois que a transmissão termina.
+    if let Some(code) = sunshine::run_stop_task(std::env::args()) {
+        std::process::exit(code);
+    }
+
     // Aberto pelo Moonlight: acompanha o Sofa e termina junto, para o Sunshine encerrar a transmissão.
     if let Some(code) = sunshine::run_moonlight_watch(std::env::args(), signal_show) {
         std::process::exit(code);
@@ -123,6 +128,7 @@ fn main() {
             session::spawn_monitor(app.handle().clone(), state.clone());
             importer::spawn_detector(app.handle().clone(), state.clone());
             download_watch::spawn(app.handle().clone(), state.clone());
+            std::thread::spawn(sunshine::start_with_sofa);
             if from_autostart {
                 session::spawn_autostart_guard(app.handle().clone(), state.clone());
             }
@@ -165,6 +171,7 @@ fn main() {
             commands::monitor_get,
             commands::monitor_set,
             commands::sunshine_register,
+            commands::sunshine_follow,
             commands::storage_overview,
             commands::game_size,
             commands::game_uninstall,
@@ -198,6 +205,12 @@ fn main() {
             commands::swap_confirm_set,
             commands::power,
         ])
-        .run(tauri::generate_context!())
-        .expect("erro ao iniciar o Sofa");
+        .build(tauri::generate_context!())
+        .expect("erro ao iniciar o Sofa")
+        .run(|_, event| {
+            // Uma atualização reinicia o Sofa sem passar por aqui, e o Sunshine continua ligado.
+            if let tauri::RunEvent::Exit = event {
+                sunshine::stop_after_sofa();
+            }
+        });
 }

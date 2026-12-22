@@ -2,6 +2,9 @@
 //!
 //! A lista de apps do Sunshine fica em `Program Files` e só muda como administrador. Por isso o
 //! Sofa abre uma cópia de si mesmo com a permissão do Windows, que grava a lista e sai.
+//!
+//! O Sunshine também pode acompanhar o Sofa: o serviço fica manual, o Sofa o liga ao abrir e o
+//! desliga ao fechar. A cópia de administrador dá essa permissão uma vez, sem perguntar de novo.
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -10,6 +13,10 @@ use std::path::{Path, PathBuf};
 pub const APP_NAME: &str = "Sofa";
 const REGISTER_ARG: &str = "--sunshine-register";
 const UNREGISTER_ARG: &str = "--sunshine-unregister";
+const FOLLOW_ARG: &str = "--sunshine-follow";
+const UNFOLLOW_ARG: &str = "--sunshine-unfollow";
+/// Cópia aberta quando o Sofa fecha: espera a transmissão terminar e desliga o Sunshine.
+const STOP_ARG: &str = "--sunshine-stop";
 /// O Sunshine abre o Sofa com este argumento: essa cópia só acompanha o Sofa de verdade.
 const WATCH_ARG: &str = "--moonlight";
 const COVER: &[u8] = include_bytes!("../assets/sunshine-cover.png");
@@ -20,6 +27,8 @@ const SERVICE: &str = "SunshineService";
 pub struct Status {
     pub installed: bool,
     pub registered: bool,
+    /// O Sunshine liga e desliga junto com o Sofa.
+    pub follows: bool,
 }
 
 /// Pasta do Sunshine a partir do executável do serviço (`...\Sunshine\tools\sunshinesvc.exe`).
@@ -96,12 +105,177 @@ fn same_path(a: &str, b: &Path) -> bool {
 }
 
 pub fn status() -> Status {
-    let Some(dir) = dir() else { return Status { installed: false, registered: false } };
+    let Some(dir) = dir() else { return Status { installed: false, registered: false, follows: false } };
     let text = std::fs::read_to_string(dir.join("config").join("apps.json")).unwrap_or_default();
     let exe = std::env::current_exe().ok();
     // Reinstalado em outra pasta, o item antigo abriria o exe errado: conta como não cadastrado.
     let registered = registered_exe(&text).zip(exe).is_some_and(|(e, current)| same_path(&e, &current));
-    Status { installed: true, registered }
+    Status { installed: true, registered, follows: follows() }
+}
+
+// ---- Serviço junto com o Sofa ----
+
+/// Ligar (RP) e desligar (WP) o serviço, para quem usa o PC. Não deixa mudar a configuração dele.
+const USER_ACE: &str = "(A;;RPWP;;;IU)";
+
+/// Acrescenta a permissão ao descritor de segurança do serviço, antes da parte de auditoria (`S:`).
+fn grant_user(sddl: &str) -> Option<String> {
+    let sddl = sddl.trim();
+    if !sddl.contains("D:") {
+        return None;
+    }
+    if sddl.contains(USER_ACE) {
+        return Some(sddl.to_string());
+    }
+    let end = sddl.find(")S:").map_or(sddl.len(), |i| i + 1);
+    Some(format!("{}{USER_ACE}{}", &sddl[..end], &sddl[end..]))
+}
+
+fn revoke_user(sddl: &str) -> Option<String> {
+    let sddl = sddl.trim();
+    sddl.contains("D:").then(|| sddl.replace(USER_ACE, ""))
+}
+
+/// Roda o `sc.exe` do Windows e devolve a saída, se deu certo.
+fn sc(args: &[&str]) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let out = std::process::Command::new(Path::new(&root).join(r"System32\sc.exe"))
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Parte de administrador: tipo de início do serviço e permissão para ligar e desligar.
+fn follow_task(follow: bool) -> i32 {
+    if dir().is_none() {
+        return NOT_FOUND;
+    }
+    let change = || {
+        let current = sc(&["sdshow", SERVICE])?;
+        let new = if follow { grant_user(&current) } else { revoke_user(&current) }?;
+        sc(&["sdset", SERVICE, &new])?;
+        sc(&["config", SERVICE, "start=", if follow { "demand" } else { "auto" }])
+    };
+    if change().is_none() {
+        return SERVICE_FAILED;
+    }
+    // Desligada a opção, o Sunshine volta a ficar sempre no ar.
+    if !follow {
+        let _ = sc(&["start", SERVICE]);
+    }
+    OK
+}
+
+/// Serviço aberto com as permissões de que o Sofa precisa; fecha sozinho.
+struct Service(windows::Win32::System::Services::SC_HANDLE);
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = unsafe { windows::Win32::System::Services::CloseServiceHandle(self.0) };
+    }
+}
+
+impl Service {
+    fn open() -> Option<Self> {
+        use windows::core::{HSTRING, PCWSTR};
+        use windows::Win32::System::Services::*;
+        unsafe {
+            let manager = Service(OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT).ok()?);
+            let access = SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS;
+            OpenServiceW(manager.0, &HSTRING::from(SERVICE), access).ok().map(Service)
+        }
+    }
+
+    fn state(&self) -> Option<windows::Win32::System::Services::SERVICE_STATUS_CURRENT_STATE> {
+        let mut status = Default::default();
+        unsafe { windows::Win32::System::Services::QueryServiceStatus(self.0, &mut status) }.ok()?;
+        Some(status.dwCurrentState)
+    }
+
+    /// Leva o serviço ao estado pedido, esperando uma mudança que já esteja em andamento.
+    fn set_running(&self, run: bool) -> bool {
+        use windows::Win32::System::Services::*;
+        for _ in 0..80 {
+            match self.state() {
+                Some(SERVICE_RUNNING) if run => return true,
+                Some(SERVICE_STOPPED) if !run => return true,
+                Some(SERVICE_STOPPED) => {
+                    if let Err(e) = unsafe { StartServiceW(self.0, None) } {
+                        crate::library::debug_log(&format!("Sunshine: não ligou: {e}"));
+                        return false;
+                    }
+                }
+                Some(SERVICE_RUNNING) => {
+                    let mut status = Default::default();
+                    if let Err(e) = unsafe { ControlService(self.0, SERVICE_CONTROL_STOP, &mut status) } {
+                        crate::library::debug_log(&format!("Sunshine: não desligou: {e}"));
+                        return false;
+                    }
+                }
+                None => return false,
+                _ => {}
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        false
+    }
+}
+
+/// O serviço está manual e o Sofa pode ligá-lo e desligá-lo. Reinstalar o Sunshine desfaz isso.
+fn follows() -> bool {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    const MANUAL: u32 = 3;
+    let start = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(format!(r"SYSTEM\CurrentControlSet\Services\{SERVICE}"))
+        .and_then(|k| k.get_value::<u32, _>("Start"));
+    start.is_ok_and(|s| s == MANUAL) && Service::open().is_some()
+}
+
+/// Liga o Sunshine, se ele acompanha o Sofa.
+pub fn start_with_sofa() {
+    if follows() {
+        let ok = Service::open().is_some_and(|s| s.set_running(true));
+        crate::library::debug_log(&format!("Sunshine: ligado com o Sofa: {ok}"));
+    }
+}
+
+/// Chamada quando o Sofa fecha: deixa uma cópia encarregada de desligar o Sunshine.
+pub fn stop_after_sofa() {
+    if follows() && !spawn_self(&[STOP_ARG]) {
+        crate::library::debug_log("Sunshine: não foi possível abrir a cópia que o desliga");
+    }
+}
+
+/// Com `--sunshine-stop`: espera o Sofa fechar, dá tempo de a transmissão terminar pelo caminho
+/// normal (a cópia vigia sai e o aparelho volta para o Moonlight) e desliga o Sunshine.
+pub fn run_stop_task(mut args: impl Iterator<Item = String>) -> Option<i32> {
+    use std::time::Duration;
+    if args.nth(1).as_deref() != Some(STOP_ARG) {
+        return None;
+    }
+    for _ in 0..40 {
+        if !sofa_running() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    std::thread::sleep(Duration::from_secs(5));
+    // Aberto de novo nesse meio-tempo: o Sunshine continua ligado.
+    if sofa_running() || !follows() {
+        return Some(0);
+    }
+    let Some(service) = Service::open() else { return Some(1) };
+    let ok = service.set_running(false);
+    crate::library::debug_log(&format!("Sunshine: desligado com o Sofa: {ok}"));
+    // O Sofa pode ter aberto enquanto o serviço desligava.
+    if sofa_running() {
+        service.set_running(true);
+    }
+    Some(if ok { 0 } else { 1 })
 }
 
 // ---- Cópia como administrador ----
@@ -112,6 +286,7 @@ const NOT_FOUND: i32 = 2;
 const BAD_LIST: i32 = 3;
 const WRITE_FAILED: i32 = 4;
 const RESTART_FAILED: i32 = 5;
+const SERVICE_FAILED: i32 = 6;
 
 fn exit_message(code: u32) -> String {
     match code as i32 {
@@ -119,7 +294,8 @@ fn exit_message(code: u32) -> String {
         BAD_LIST => "A lista de apps do Sunshine não pôde ser lida. Confira no painel do Sunshine.".into(),
         WRITE_FAILED => "Não foi possível gravar a lista de apps do Sunshine.".into(),
         RESTART_FAILED => "A lista foi gravada, mas o Sunshine não reiniciou. Reinicie o PC ou o Sunshine para o Sofa aparecer no Moonlight.".into(),
-        other => format!("O cadastro no Sunshine falhou (código {other})."),
+        SERVICE_FAILED => "Não foi possível mudar o serviço do Sunshine no Windows.".into(),
+        other => format!("A mudança no Sunshine falhou (código {other})."),
     }
 }
 
@@ -168,16 +344,18 @@ fn admin_task(register: bool) -> i32 {
     if restart_service() { OK } else { RESTART_FAILED }
 }
 
-/// Chamada no começo do `main`: com `--sunshine-register` ou `--sunshine-unregister`, faz o
-/// cadastro e devolve o código de saída, sem abrir a janela do Sofa.
-pub fn run_admin_task(args: impl Iterator<Item = String>) -> Option<i32> {
-    let register = match args.skip(1).next().as_deref() {
-        Some(REGISTER_ARG) => true,
-        Some(UNREGISTER_ARG) => false,
+/// Chamada no começo do `main`: com um dos argumentos de administrador, faz a mudança e devolve
+/// o código de saída, sem abrir a janela do Sofa.
+pub fn run_admin_task(mut args: impl Iterator<Item = String>) -> Option<i32> {
+    let arg = args.nth(1)?;
+    let code = match arg.as_str() {
+        REGISTER_ARG => admin_task(true),
+        UNREGISTER_ARG => admin_task(false),
+        FOLLOW_ARG => follow_task(true),
+        UNFOLLOW_ARG => follow_task(false),
         _ => return None,
     };
-    let code = admin_task(register);
-    crate::library::debug_log(&format!("Sunshine: {} terminou com código {code}", if register { "cadastro" } else { "remoção" }));
+    crate::library::debug_log(&format!("Sunshine: {arg} terminou com código {code}"));
     Some(code)
 }
 
@@ -196,15 +374,17 @@ fn sofa_running() -> bool {
     }
 }
 
-/// Abre o Sofa fora do grupo de processos do Sunshine, para "sair do app" no Moonlight não fechá-lo.
-fn spawn_sofa() -> bool {
+/// Abre outra cópia do Sofa fora do grupo de processos do Sunshine, para "sair do app" no
+/// Moonlight (ou desligar o Sunshine) não fechá-la.
+fn spawn_self(args: &[&str]) -> bool {
     use std::os::windows::process::CommandExt;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let Ok(exe) = std::env::current_exe() else { return false };
     std::process::Command::new(&exe)
+        .args(args)
         .creation_flags(CREATE_BREAKAWAY_FROM_JOB)
         .spawn()
-        .or_else(|_| std::process::Command::new(&exe).spawn())
+        .or_else(|_| std::process::Command::new(&exe).args(args).spawn())
         .is_ok()
 }
 
@@ -219,7 +399,7 @@ pub fn run_moonlight_watch(args: impl Iterator<Item = String>, bring_to_front: i
     if sofa_running() {
         bring_to_front();
     } else {
-        if !spawn_sofa() {
+        if !spawn_self(&[]) {
             crate::library::debug_log("Moonlight: não foi possível abrir o Sofa");
             return Some(1);
         }
@@ -240,8 +420,20 @@ pub fn run_moonlight_watch(args: impl Iterator<Item = String>, bring_to_front: i
     Some(0)
 }
 
+/// Põe ou tira o Sofa da lista de apps do Sunshine.
+pub fn request_register(register: bool) -> Result<(), String> {
+    request(if register { REGISTER_ARG } else { UNREGISTER_ARG })
+}
+
+/// Faz o Sunshine ligar e desligar com o Sofa, ou o devolve ao início com o Windows.
+pub fn request_follow(follow: bool) -> Result<(), String> {
+    request(if follow { FOLLOW_ARG } else { UNFOLLOW_ARG })?;
+    start_with_sofa();
+    Ok(())
+}
+
 /// Abre a cópia de administrador (o Windows pede a permissão) e espera ela terminar.
-pub fn request(register: bool) -> Result<(), String> {
+fn request(arg: &str) -> Result<(), String> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
     use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
@@ -253,7 +445,7 @@ pub fn request(register: bool) -> Result<(), String> {
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let file = HSTRING::from(exe.as_os_str());
-    let params = HSTRING::from(if register { REGISTER_ARG } else { UNREGISTER_ARG });
+    let params = HSTRING::from(arg);
     let verb = HSTRING::from("runas");
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -273,7 +465,7 @@ pub fn request(register: bool) -> Result<(), String> {
             });
         }
         if info.hProcess.is_invalid() {
-            return Err("Não foi possível acompanhar o cadastro no Sunshine.".into());
+            return Err("Não foi possível acompanhar a mudança no Sunshine.".into());
         }
         // A permissão e o reinício do Sunshine levam alguns segundos.
         WaitForSingleObject(info.hProcess, 120_000);
@@ -358,6 +550,24 @@ mod tests {
             Some(PathBuf::from(r"C:\Program Files\Sunshine"))
         );
         assert_eq!(dir_from_service(r"D:\Sun\sunshine.exe"), Some(PathBuf::from(r"D:\Sun")));
+    }
+
+    #[test]
+    fn permissao_do_servico_entra_e_sai_sem_mexer_no_resto() {
+        const DACL: &str = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCLCSWLOCRRC;;;IU)";
+        const SACL: &str = "S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)";
+        let granted = grant_user(&format!("\r\n{DACL}\r\n")).unwrap();
+        assert_eq!(granted, format!("{DACL}{USER_ACE}"));
+        assert_eq!(grant_user(&granted).unwrap(), granted);
+        assert_eq!(revoke_user(&granted).unwrap(), DACL);
+
+        let audited = format!("{DACL}{SACL}");
+        let granted = grant_user(&audited).unwrap();
+        assert_eq!(granted, format!("{DACL}{USER_ACE}{SACL}"));
+        assert_eq!(revoke_user(&granted).unwrap(), audited);
+
+        assert_eq!(grant_user("erro"), None);
+        assert_eq!(revoke_user(""), None);
     }
 
     #[test]

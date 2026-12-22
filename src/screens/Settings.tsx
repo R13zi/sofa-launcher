@@ -24,6 +24,24 @@ function changeSunshine(register: boolean, onDone: (s: SunshineStatus) => void):
   }, "O Windows vai pedir permissão de administrador e o Sunshine vai reiniciar: uma transmissão aberta agora cai.");
 }
 
+/** Faz o Sunshine ligar e desligar com o Sofa, ou voltar a iniciar com o Windows. */
+function changeSunshineFollow(follow: boolean, onDone: (s: SunshineStatus) => void): void {
+  confirmAction(
+    follow ? "Ligar o Sunshine só com o Sofa" : "Deixar o Sunshine sempre ligado",
+    follow ? "Ligar só com o Sofa" : "Deixar sempre ligado",
+    () => {
+      void runBusy(
+        "Aguardando a permissão do Windows…",
+        () => call<SunshineStatus>("sunshine_follow", { follow }),
+        "Aceite o aviso do Windows na tela do PC.",
+      ).then(onDone).catch(showError);
+    },
+    follow
+      ? "O Sunshine deixa de iniciar com o Windows: liga quando o Sofa abre e desliga quando ele fecha. Com o Sofa fechado, o Moonlight não encontra este PC. O Windows pede permissão de administrador só agora."
+      : "O Sunshine volta a iniciar com o Windows e fica ligado com o Sofa fechado. O Windows vai pedir permissão de administrador.",
+  );
+}
+
 /** Texto do monitor escolhido; nulo é o principal do Windows. */
 function monitorText(monitors: MonitorInfo[], chosen: string | null): string {
   if (!chosen) return "Automático (principal)";
@@ -143,6 +161,11 @@ export function Settings() {
         ) : (
           <button disabled><span>Jogar pelo Moonlight</span><span class="detail">Sunshine não instalado</span></button>
         ))}
+        {sunshine?.installed && (
+          <button onClick={() => changeSunshineFollow(!sunshine.follows, setSunshine)}>
+            <span>Sunshine só com o Sofa aberto</span><span class="detail">{sunshine.follows ? "Ligado" : "Desligado"}</span>
+          </button>
+        )}
         {sunshine && (
           <p class="muted">
             {sunshine.installed

@@ -54,6 +54,7 @@ const mockImportPlans = [{
 }];
 let importCancelled = false;
 let mockSunshine = false;
+let mockSunshineFollows = false;
 let mockMonitor: string | null = null;
 let mockSteamKey = false;
 let mockClipboard = "";
@@ -164,10 +165,14 @@ export function mockInvoke(command: string, args: Record<string, unknown>): unkn
     ];
     case "monitor_get": return mockMonitor;
     case "monitor_set": mockMonitor = (args.name as string | null) ?? null; return null;
-    case "sunshine_status": return { installed: true, registered: mockSunshine };
+    case "sunshine_status": return { installed: true, registered: mockSunshine, follows: mockSunshineFollows };
     case "sunshine_register": return new Promise((resolve) => setTimeout(() => {
       mockSunshine = args.register as boolean;
-      resolve({ installed: true, registered: mockSunshine });
+      resolve({ installed: true, registered: mockSunshine, follows: mockSunshineFollows });
+    }, 1500));
+    case "sunshine_follow": return new Promise((resolve) => setTimeout(() => {
+      mockSunshineFollows = args.follow as boolean;
+      resolve({ installed: true, registered: mockSunshine, follows: mockSunshineFollows });
     }, 1500));
     case "storage_overview": return [
       {
