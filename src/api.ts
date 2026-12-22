@@ -172,6 +172,20 @@ export async function on<T>(event: string, handler: (payload: T) => void): Promi
   await getCurrentWebviewWindow().listen<T>(event, (e) => handler(e.payload));
 }
 
+/**
+ * Lê um valor do Rust e acompanha as mudanças. Começa a ouvir antes de perguntar: ao contrário, uma
+ * mudança entre a resposta e o começo da escuta se perderia, e o valor antigo ficaria na tela.
+ */
+export async function follow<T>(command: string, event: string, publish: (value: T) => void): Promise<void> {
+  let heard = false;
+  await on<T>(event, (value) => {
+    heard = true;
+    publish(value);
+  }).catch(() => {});
+  const value = await call<T>(command);
+  if (!heard) publish(value);
+}
+
 let convert: ((path: string) => string) | null = null;
 if (inTauri) {
   void import("@tauri-apps/api/core").then((core) => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Battery, call, on } from "../api";
+import { Battery, follow } from "../api";
 import { batteryFill, batteryLabel, isLow } from "./batteryFormat";
 
 export function BatteryIcon({ battery }: { battery: Battery }) {
@@ -24,21 +24,21 @@ function subscribe(fn: (b: Battery | null) => void): () => void {
   subscribers.add(fn);
   if (!started) {
     started = true;
-    const publish = (b: Battery | null) => {
+    void follow<Battery | null>("controller_battery", "battery", (b) => {
       latest = b;
       subscribers.forEach((s) => s(b));
-    };
-    void call<Battery | null>("controller_battery").then(publish).catch(() => {});
-    void on<Battery | null>("battery", publish);
+    }).catch(() => {});
   }
   return () => subscribers.delete(fn);
 }
 
-/** Bateria do controle, atualizada pelos eventos do Rust. Some quando o controle não informa. */
+/** Bateria do controle, atualizada pelos eventos do Rust. Some quando não há controle. */
 export function BatteryIndicator({ withName }: { withName?: boolean }) {
   const [battery, setBattery] = useState<Battery | null>(latest);
   useEffect(() => {
     const unsubscribe = subscribe(setBattery);
+    // O valor pode ter mudado entre o desenho e a inscrição.
+    setBattery(latest);
     return () => void unsubscribe();
   }, []);
   if (!battery) return null;

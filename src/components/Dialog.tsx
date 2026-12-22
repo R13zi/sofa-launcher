@@ -9,6 +9,8 @@ export interface MenuItem {
   danger?: boolean;
   /** Valor à direita, relido a cada clique nos itens que mantêm o menu aberto. */
   detail?: () => string;
+  /** Separa este item dos anteriores. */
+  apart?: boolean;
   /** Mantém o menu aberto depois do clique. */
   keepOpen?: boolean;
   onClick: () => void;
@@ -17,6 +19,8 @@ export interface MenuItem {
 interface MenuStyle {
   /** Painel lateral em vez de diálogo centralizado. */
   side?: boolean;
+  /** Painel pequeno na borda oposta ao bloco, que continua à vista. */
+  beside?: "left" | "right";
   /** Texto pequeno acima do título. */
   eyebrow?: string;
   /** Controle acima dos itens, como a barra de volume. Recebe esquerda e direita quando em foco. */
@@ -41,7 +45,7 @@ function MenuDialog({ title, message, items, onBack, style }: {
       : {}),
   });
   return (
-    <div class={style?.side ? "dialog side" : "dialog"}>
+    <div class={style?.side ? "dialog side" : style?.beside ? `dialog beside ${style.beside}` : "dialog"}>
       {style?.eyebrow && <span class="dialog-eyebrow">{style.eyebrow}</span>}
       <h1>{title}</h1>
       {message && <p class="muted">{message}</p>}
@@ -50,7 +54,7 @@ function MenuDialog({ title, message, items, onBack, style }: {
         {items.map((item, i) => (
           <button
             key={item.label}
-            class={item.danger ? "danger" : ""}
+            class={`${item.danger ? "danger" : ""} ${item.apart ? "apart" : ""}`}
             data-autofocus={i === 0 ? "" : undefined}
             onClick={() => {
               if (!item.keepOpen) nav.pop();

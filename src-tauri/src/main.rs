@@ -207,6 +207,8 @@ fn main() {
             commands::art_use,
             commands::autostart_get,
             commands::autostart_set,
+            commands::home_pins_get,
+            commands::home_pins_set,
             commands::swap_confirm_get,
             commands::swap_confirm_set,
             commands::power,

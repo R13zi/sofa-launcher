@@ -183,7 +183,8 @@ unsafe fn read_battery(pad: Option<*mut SDL_Gamepad>) -> Option<crate::battery::
         return Some(battery);
     }
     // Controles do Xbox por Bluetooth não informam a bateria ao SDL; o Windows sabe.
-    let state = match crate::battery::bluetooth_gamepad_percent() {
+    let in_use = (SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad), SDL_GetGamepadProductVersion(pad));
+    let state = match crate::battery::percent_in_use(&crate::battery::paired_gamepads(), in_use) {
         Some(p) => Battery { state: PowerState::Battery, percent: Some(p) },
         None => Battery { state: PowerState::Unknown, percent: None },
     };
@@ -191,6 +192,11 @@ unsafe fn read_battery(pad: Option<*mut SDL_Gamepad>) -> Option<crate::battery::
 }
 
 const BATTERY_EVERY: Duration = Duration::from_secs(30);
+/// Intervalo no primeiro minuto depois de conectar e ao trocar de controle.
+const BATTERY_SOON: Duration = Duration::from_secs(5);
+/// Ao conectar, o Windows ainda mostra por alguns segundos a bateria da última vez: até lá, sem aviso.
+const BATTERY_SETTLE: Duration = Duration::from_secs(15);
+const FIRST_MINUTE: Duration = Duration::from_secs(60);
 
 fn dispatch(app: &AppHandle, outputs: Vec<Output>) {
     for output in outputs {
@@ -246,7 +252,10 @@ unsafe fn run(app: AppHandle) {
     let mut ticks: u32 = 0;
     let mut last_pad: Option<SDL_JoystickID> = None;
     let mut battery_at: Option<Instant> = None;
-    let mut battery_warned = crate::battery::NOT_WARNED;
+    let mut connected_at = Instant::now();
+    // Um por controle: com dois em uso, a troca de um para o outro não repete o aviso.
+    let mut battery_warned: HashMap<SDL_JoystickID, u8> = HashMap::new();
+    let mut pad_switched = false;
 
     loop {
         let now = Instant::now();
@@ -265,6 +274,7 @@ unsafe fn run(app: AppHandle) {
                         last_pad = Some(which);
                         let _ = app.emit("controller", describe(pad));
                         battery_at = None;
+                        connected_at = now;
                     }
                 }
                 SDL_EVENT_JOYSTICK_ADDED => {
@@ -276,12 +286,14 @@ unsafe fn run(app: AppHandle) {
                     crate::library::debug_log(&format!("controle genérico: {} (aberto: {})", device_label(which), !joy.is_null()));
                     if !joy.is_null() {
                         joys.insert(which, (joy, vec![]));
+                        battery_at = None;
                         let _ = app.emit("controller", ControllerInfo { family: "generic", name: device_name(which) });
                     }
                 }
                 SDL_EVENT_JOYSTICK_REMOVED => {
                     if let Some((joy, _)) = joys.remove(&event.jdevice.which) {
                         SDL_CloseJoystick(joy);
+                        battery_at = None;
                         state.reset();
                         stick = Stick::default();
                     }
@@ -334,6 +346,7 @@ unsafe fn run(app: AppHandle) {
                     crate::library::debug_log(&format!("controle desconectado: {}", which.0));
                     if let Some(pad) = pads.remove(&which) {
                         SDL_CloseGamepad(pad);
+                        battery_warned.remove(&which);
                     }
                     if last_pad == Some(which) {
                         last_pad = pads.keys().next().copied();
@@ -347,6 +360,7 @@ unsafe fn run(app: AppHandle) {
                     let Some(&pad) = pads.get(&b.which) else { continue };
                     // O ícone na tela acompanha o último controle usado.
                     if kind == SDL_EVENT_GAMEPAD_BUTTON_DOWN {
+                        pad_switched |= last_pad != Some(b.which);
                         last_pad = Some(b.which);
                         let _ = app.emit("controller", describe(pad));
                     }
@@ -386,8 +400,11 @@ unsafe fn run(app: AppHandle) {
         }
         dispatch(&app, state.tick(now));
 
-        if battery_at.is_none_or(|at| now.duration_since(at) >= BATTERY_EVERY) {
+        let connected_for = now.duration_since(connected_at);
+        let battery_every = if pad_switched || connected_for < FIRST_MINUTE { BATTERY_SOON } else { BATTERY_EVERY };
+        if battery_at.is_none_or(|at| now.duration_since(at) >= battery_every) {
             battery_at = Some(now);
+            pad_switched = false;
             let mut battery = read_battery(last_pad.and_then(|id| pads.get(&id).copied()));
             // Teste do aviso sem esperar a bateria acabar: um número no arquivo %APPDATA%\Sofa\fake-battery.txt,
             // relido a cada leitura. Apagar o arquivo volta para a bateria real em até 30 s.
@@ -395,7 +412,14 @@ unsafe fn run(app: AppHandle) {
             if let Some(p) = fake.and_then(|v| v.trim().parse::<u8>().ok()) {
                 battery = Some(crate::battery::Battery { state: crate::battery::PowerState::Battery, percent: Some(p.min(100)) });
             }
-            crate::battery::update(&app, battery, &mut battery_warned);
+            // Controle genérico: funciona, mas não informa a bateria.
+            if battery.is_none() && !joys.is_empty() {
+                battery = Some(crate::battery::Battery { state: crate::battery::PowerState::Unknown, percent: None });
+            }
+            let warned = last_pad
+                .filter(|_| connected_for >= BATTERY_SETTLE)
+                .map(|id| battery_warned.entry(id).or_insert(crate::battery::NOT_WARNED));
+            crate::battery::update(&app, battery, warned);
         }
 
         ticks = ticks.wrapping_add(1);
@@ -498,6 +522,7 @@ mod tests {
                         let joy = SDL_GetGamepadJoystick(pad);
                         let conn = SDL_GetJoystickConnectionState(joy).0;
                         println!("{} | estado={} pct={} conexao={}", describe(pad).name, state.0, pct, conn);
+                        println!("  versao={:04x} sofa={:?}", SDL_GetGamepadProductVersion(pad), read_battery(Some(pad)));
                     }
                 }
                 std::thread::sleep(Duration::from_millis(20));

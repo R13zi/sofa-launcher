@@ -78,8 +78,8 @@ body { cursor: none; user-select: none; }
 
 /* Modo mouse: o cursor só aparece quando o mouse está em uso. */
 :root.cursor-visible body { cursor: default; }
-:root.cursor-visible button:not(:disabled), :root.cursor-visible .hint, :root.cursor-visible .tab { cursor: pointer; }
-:root.cursor-visible .hint:hover, :root.cursor-visible .tab:hover { color: var(--text); }
+:root.cursor-visible button:not(:disabled), :root.cursor-visible .hint:not(.still), :root.cursor-visible .tab { cursor: pointer; }
+:root.cursor-visible .hint:not(.still):hover, :root.cursor-visible .tab:hover { color: var(--text); }
 
 .layer { position: fixed; inset: 0; display: flex; flex-direction: column; padding: var(--safe) calc(var(--safe) * 1.5); background: radial-gradient(var(--dot) calc(2.4 * var(--u)), transparent calc(2.8 * var(--u))) 0 0 / calc(26 * var(--u)) calc(26 * var(--u)) var(--bg); }
 .layer.overlay { background: var(--shade); align-items: center; justify-content: center; }
@@ -151,6 +151,7 @@ button.danger:focus { background: var(--danger-fill); color: #fff; }
 
 .tile { position: relative; padding: 0; border: 0; border-radius: calc(22 * var(--u)); background: var(--tile); box-shadow: var(--tile-edge); color: var(--text); transition: transform 0.16s ease-out; }
 .mosaic .tile, .tile-empty { position: absolute; }
+.mosaic .tile { --glide: 0.24s cubic-bezier(0.3, 0.8, 0.3, 1); transition: transform 0.16s ease-out, left var(--glide), top var(--glide), width var(--glide), height var(--glide), opacity 0.18s; }
 .tile-empty { border-radius: calc(22 * var(--u)); background: var(--empty); }
 .tile-art { position: absolute; inset: calc(5 * var(--u)); border-radius: var(--tile-radius); overflow: hidden; display: block; }
 .tile-art > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; display: block; }
@@ -167,6 +168,7 @@ button.danger:focus { background: var(--danger-fill); color: #fff; }
 .mini-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
 .chip { position: absolute; display: flex; align-items: center; gap: calc(12 * var(--u)); padding: calc(10 * var(--u)) calc(24 * var(--u)); border-radius: calc(34 * var(--u)); background: var(--chip); color: var(--text); font-weight: 700; font-size: calc(27 * var(--u)); white-space: nowrap; }
 .chip.go { right: calc(22 * var(--u)); bottom: calc(22 * var(--u)); padding-left: calc(12 * var(--u)); }
+.chip.go.mini { padding: 0; right: calc(12 * var(--u)); bottom: calc(12 * var(--u)); }
 .chip.old { left: calc(18 * var(--u)); top: calc(18 * var(--u)); }
 .chip-play { width: calc(40 * var(--u)); height: calc(40 * var(--u)); border-radius: 50%; background: var(--focus); color: #fff; display: grid; place-items: center; font-size: calc(22 * var(--u)); }
 .tile-badges { position: absolute; right: calc(10 * var(--u)); top: calc(10 * var(--u)); display: flex; gap: calc(6 * var(--u)); }
@@ -175,12 +177,44 @@ button.danger:focus { background: var(--danger-fill); color: #fff; }
 .page-dots { position: absolute; left: 0; right: 0; top: calc(895 * var(--u)); display: flex; justify-content: center; gap: calc(12 * var(--u)); }
 .page-dots i { width: calc(14 * var(--u)); height: calc(14 * var(--u)); border-radius: calc(7 * var(--u)); background: var(--muted); opacity: 0.45; transition: width 0.25s; }
 .page-dots i.on { width: calc(38 * var(--u)); opacity: 1; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
-.caption { position: absolute; left: calc(64 * var(--u)); top: calc(968 * var(--u)); max-width: calc(1120 * var(--u)); padding: 0 calc(34 * var(--u)); gap: calc(20 * var(--u)); white-space: nowrap; }
+.foot { position: absolute; left: calc(64 * var(--u)); right: calc(64 * var(--u)); top: calc(968 * var(--u)); display: flex; gap: calc(28 * var(--u)); }
+.foot .hints.pill { position: static; flex: none; margin-left: auto; }
+.caption { min-width: 0; padding: 0 calc(34 * var(--u)); gap: calc(20 * var(--u)); white-space: nowrap; }
 .caption b { font-size: 1.26em; font-weight: 800; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.caption span { color: var(--muted); font-size: 0.93em; flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.caption span { color: var(--muted); font-size: 0.93em; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hints.pill { position: absolute; right: calc(64 * var(--u)); top: calc(968 * var(--u)); padding: 0 calc(30 * var(--u)); gap: calc(32 * var(--u)); font-size: 1em; font-weight: 700; color: var(--text); }
+.hints.pill .hint.joined { margin-right: calc(-22 * var(--u)); }
 .hints.pill .hint { gap: calc(11 * var(--u)); }
 .hints.pill .glyph { min-width: calc(38 * var(--u)); height: calc(38 * var(--u)); padding: 0 0.35em; border-radius: calc(19 * var(--u)); box-shadow: inset 0 0 0 0.12rem var(--text); display: grid; place-items: center; font-size: 0.78em; }
+
+/* Arrumar o Início: um bloco na mão, os automáticos cedem lugar e os fixados ficam apagados. */
+.arranging .top > :not(.clock) { opacity: 0.35; pointer-events: none; }
+.arranging .tile { pointer-events: none; opacity: 0.62; }
+.arranging .tile.still { opacity: 0.3; }
+.arranging .tile.lifted { opacity: 1; z-index: 3; transform: scale(1.05); background: var(--tile); color: var(--text); box-shadow: 0 calc(26 * var(--u)) calc(60 * var(--u)) rgba(0, 0, 0, 0.45), 0 0 calc(60 * var(--u)) var(--glow); }
+.tile.lifted::before { opacity: 1; }
+.caption .page-number { flex: none; }
+.caption.sizes { padding: 0 calc(12 * var(--u)) 0 calc(34 * var(--u)); gap: calc(8 * var(--u)); }
+.caption.sizes b { margin-right: calc(18 * var(--u)); }
+.caption .size { display: flex; align-items: center; gap: calc(14 * var(--u)); height: calc(54 * var(--u)); padding: 0 calc(20 * var(--u)); border-radius: calc(27 * var(--u)); font-weight: 700; flex: none; }
+.size svg { width: calc(45 * var(--u)); height: calc(30 * var(--u)); fill: var(--track); }
+.size .in { fill: currentColor; }
+.caption .size.on { background: var(--focus); color: #fff; }
+.size.on svg { fill: rgba(255, 255, 255, 0.3); }
+.size.unfit { opacity: 0.6; text-decoration: line-through; }
+:root.cursor-visible .size:not(.unfit) { cursor: pointer; }
+/* Menu do bloco: pequeno e do lado oposto, com o bloco aceso por trás. */
+.layer.overlay:has(> .dialog.beside) { background: none; }
+.dialog.beside { position: absolute; top: calc(158 * var(--u)); width: calc(640 * var(--u)); min-width: 0; max-width: none; border-radius: calc(48 * var(--u)); padding: 1.4rem 1.4rem 1.2rem; gap: 0.6rem; box-shadow: var(--edge), 0 calc(20 * var(--u)) calc(70 * var(--u)) rgba(0, 0, 0, 0.4); }
+.dialog.beside.left { left: calc(50vw - 896 * var(--u)); }
+.dialog.beside.right { right: calc(50vw - 896 * var(--u)); }
+.dialog.beside h1 { font-size: 1.6rem; }
+.dialog.beside p { margin: 0; }
+.dialog.beside .actions { gap: 0.25rem; }
+.dialog.beside .apart { margin-top: 0.9rem; }
+#app:has(> .layer.overlay:not(.leaving) > .dialog.beside) .tile:not(.picked) { opacity: 0.32; }
+#app:has(> .layer.overlay:not(.leaving) > .dialog.beside) .tile.picked::before { opacity: 1; }
+#app:has(> .layer.overlay:not(.leaving) > .dialog.beside) :is(.foot, .top > :not(.clock)) { opacity: 0.35; }
 
 /* Tela do jogo. A imagem é medida pela janela, para a animação sair do lugar exato do bloco. */
 .game-hero { position: fixed; left: calc(50vw - 896 * var(--u)); top: calc(50vh - 406 * var(--u)); width: calc(1792 * var(--u)); height: calc(540 * var(--u)); border-radius: calc(48 * var(--u)); overflow: hidden; background: var(--panel-2); }
@@ -316,6 +350,8 @@ button.danger:focus { background: var(--danger-fill); color: #fff; }
 .battery-value { color: var(--text); font-variant-numeric: tabular-nums; }
 .battery.low .battery-value { color: var(--danger); }
 .dialog.side .battery { padding: 0 0.2rem; }
+
+.notice { position: fixed; left: 50%; top: calc(36 * var(--u)); translate: -50%; z-index: 60; max-width: calc(1000 * var(--u)); padding: calc(18 * var(--u)) calc(34 * var(--u)); border-radius: calc(38 * var(--u)); background: var(--panel); color: var(--text); box-shadow: var(--edge), 0 0.6rem 2rem rgb(0 0 0 / 0.35); font-weight: 700; font-size: calc(27 * var(--u)); text-align: center; pointer-events: none; animation: toast-in 0.2s ease-out; }
 
 /* Avisos no canto */
 .toast-host { position: fixed; top: calc(134 * var(--u)); right: calc(50vw - 896 * var(--u)); z-index: 50; animation: toast-in 0.25s ease-out; }

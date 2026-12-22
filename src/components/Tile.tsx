@@ -17,6 +17,16 @@ export const blockPlace = (col: number, row: number, w = 1, h = 1): Place => ({
   left: 38 + (col - 1) * (CELL + GAP), top: 36 + (row - 1) * (CELL + GAP), width: span(w), height: span(h),
 });
 
+/** Quadrado da grade sob um ponto da tela. */
+export function cellAt(mosaic: HTMLElement, x: number, y: number): { col: number; row: number } {
+  const box = mosaic.getBoundingClientRect();
+  const scale = 1792 / box.width;
+  return {
+    col: Math.floor(((x - box.left) * scale - 38) / (CELL + GAP)) + 1,
+    row: Math.floor(((y - box.top) * scale - 36) / (CELL + GAP)) + 1,
+  };
+}
+
 const TONES = ["#2467c9,#3a2a8c", "#2c7f4e,#174f6b", "#a35f16,#6b2a1c", "#b3264d,#4a1a5c", "#0f7f8c,#23357a"];
 const tone = (title: string) => TONES[[...title].reduce((sum, c) => sum + c.charCodeAt(0), 0) % TONES.length];
 
@@ -30,20 +40,22 @@ export function TileArt({ images, title, eager }: { images: (string | null)[]; t
   return <span class="tile-name" style={{ background: `linear-gradient(135deg,${tone(title)})` }}>{title}</span>;
 }
 
-export function Tile({ id, label, place, system, autofocus, onSelect, onOpen, children }: {
+export function Tile({ id, label, place, system, autofocus, state, onSelect, onOpen, children }: {
   id: string;
   label: string;
   /** Sem posição, o bloco segue a grade regular das abas. */
   place?: Place;
   system?: boolean;
   autofocus?: boolean;
+  /** Marcas do modo de arrumar o Início. */
+  state?: string;
   onSelect: () => void;
   onOpen: (tile: HTMLElement) => void;
   children: ComponentChildren;
 }) {
   return (
     <button
-      class={`tile ${system ? "system" : ""}`}
+      class={`tile ${system ? "system" : ""} ${state ?? ""}`}
       style={place && { left: u(place.left), top: u(place.top), width: u(place.width), height: u(place.height) }}
       aria-label={label}
       data-tile={id}

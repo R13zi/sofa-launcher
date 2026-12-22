@@ -1,6 +1,6 @@
 //! Comandos chamados pela interface.
 
-use crate::library::{scan_all, GameView, Meta};
+use crate::library::{scan_all, GameView, HomePin, Meta};
 use crate::providers::emulator::{preset, Emulator};
 use crate::providers::manual::ManualGame;
 use crate::session::{self, SessionInfo};
@@ -87,6 +87,19 @@ pub fn reduce_animations_set(state: St, value: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn set_launch_file(state: St, id: String, path: Option<String>) -> Result<(), String> {
     with_meta(&state, &id, |m| m.launch_file = path)
+}
+
+/// Jogos fixados no Início.
+#[tauri::command]
+pub fn home_pins_get(state: St) -> Vec<HomePin> {
+    state.store.lock().unwrap().home_pins.clone()
+}
+
+#[tauri::command]
+pub fn home_pins_set(state: St, pins: Vec<HomePin>) -> Result<(), String> {
+    let mut store = state.store.lock().unwrap();
+    store.home_pins = pins;
+    store.save().map_err(|e| e.to_string())
 }
 
 // ---- Sessão ----

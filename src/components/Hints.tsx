@@ -1,3 +1,4 @@
+import { ComponentChild } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { currentFamily, Family, onFamilyChange } from "../input";
 import { Action, dispatchAction } from "../nav";
@@ -16,14 +17,17 @@ export function useGlyphs(): Partial<Record<Action, string>> {
   return GLYPHS[family];
 }
 
+/** Botão, nome e, se for diferente do botão, o desenho. Sem botão, a dica não é clicável. */
+export type Hint = [action: Action | null, label: string, glyph?: ComponentChild];
+
 /** Cada dica também é clicável, o que dá ao mouse as mesmas ações dos botões do controle. */
-export function Hints({ items, pill }: { items: [Action, string, string?][]; pill?: boolean }) {
+export function Hints({ items, pill }: { items: Hint[]; pill?: boolean }) {
   const glyphs = useGlyphs();
   return (
     <div class={pill ? "hints pill" : "hints"}>
       {items.map(([action, label, glyph]) => (
-        <span class="hint" key={action} onClick={() => dispatchAction(action)}>
-          <span class="glyph">{glyph ?? glyphs[action]}</span>
+        <span class={`hint ${action ? "" : "still"} ${label ? "" : "joined"}`} key={action ?? label} onClick={action ? () => dispatchAction(action) : undefined}>
+          <span class="glyph">{glyph ?? (action && glyphs[action])}</span>
           {label}
         </span>
       ))}

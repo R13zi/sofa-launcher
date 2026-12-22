@@ -80,6 +80,7 @@ const mockFolderPlan = (path: string) => ({
   ],
 });
 let importCancelled = false;
+let mockPins: unknown[] = [];
 let mockSunshine = false;
 let mockSunshineFollows = false;
 let mockMonitor: string | null = null;
@@ -264,6 +265,8 @@ export function mockInvoke(command: string, args: Record<string, unknown>): unkn
         mockEmit("library-changed");
         resolve(null);
       }, 2000));
+    case "home_pins_get": return mockPins;
+    case "home_pins_set": mockPins = args.pins as unknown[]; return null;
     case "volume_get": return { ...mockVolume };
     case "volume_set": mockVolume.level = args.level as number; return null;
     case "volume_set_mute": mockVolume.muted = args.muted as boolean; return null;

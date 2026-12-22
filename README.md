@@ -11,6 +11,7 @@ Feito com Tauri 2, Rust, SDL3 e Preact.
 | Direcional / analógico esquerdo | Navegar |
 | A | Confirmar |
 | B | Voltar |
+| X | Opções do bloco: fixar, mover, tamanho e soltar |
 | Y | Buscar |
 | LB / RB | Trocar de aba |
 | Start | Menu |
@@ -49,17 +50,19 @@ O modo ativa sozinho: basta mexer o mouse ou usar uma tecla. **F2** alterna manu
 | Enter | Confirmar |
 | Esc ou Backspace | Voltar |
 | F ou Ctrl + F | Buscar |
+| X | Opções do bloco |
 | Q / E | Trocar de aba |
 | M | Menu |
 | **Ctrl + Shift + F10** | Menu rápido, inclusive com um jogo aberto |
 
-No mouse, as abas e as dicas da base da tela são clicáveis. O botão direito ou o lateral equivale a voltar, assim como clicar fora de um menu, e a roda vira as páginas do Início e rola as listas.
+No mouse, as abas e as dicas da base da tela são clicáveis. O botão direito sobre um jogo abre as opções do bloco (o mesmo que X); no resto da tela, ele e o botão lateral equivalem a voltar, assim como clicar fora de um menu, e a roda vira as páginas do Início e rola as listas.
 
 Ao digitar, o texto vem do teclado físico, com acentos. Enter conclui e Esc cancela.
 
 ## Visual
 
 - **Início:** um mosaico de blocos montado pelo Sofa. O último jogo fica no bloco maior, depois vêm os recentes e os favoritos; os demais só completam as duas primeiras páginas, porque a aba Todos mostra a biblioteca inteira. Um jogo com mais de uma hora jogada e parado há um mês ganha o selo "Faz um tempo…". Para virar a página, ande para o lado a partir da borda.
+- **Arrumar o Início:** aperte **X** num bloco para fixá-lo, mover, mudar o tamanho (Pequeno, Largo, Grande ou Destaque) ou soltar. Ao mover, o direcional leva o bloco, LB / RB trocam de página, A confirma e B cancela. Um bloco fixado fica no lugar, e os automáticos se arrumam em volta. Nas outras abas e na busca, X fixa o jogo no Início. Se um jogo fixado for ocultado ou desinstalado, o lugar volta a ser automático, e ele retoma o lugar quando voltar, se ainda estiver livre.
 - **Imagens automáticas:** com a chave gratuita do SteamGridDB em Configurações, o Sofa busca pelo nome a capa e o banner de cada jogo novo, seja importado, adicionado pelo `.exe` ou instalado por uma loja. Se o nome do arquivo não bastar, ele tenta as palavras separadas (`EldenRing`) e o nome da pasta. Se vier o jogo errado ou nada, use **Capa e banner → Procurar imagens** na tela do jogo e escolha o certo.
 - **Capas quadradas:** os blocos usam capas quadradas do SteamGridDB, que vêm junto com as outras imagens. Sem elas, o Sofa recorta a capa vertical. Uma capa escolhida na tela do jogo ou importada vale mais do que a quadrada.
 - **Aparência e sons:** o modo claro ou escuro e os sons da navegação são trocados no menu ou em Configurações.
@@ -178,7 +181,7 @@ Jogos de emulador e `.exe` avulsos não têm atualização pelo Sofa.
 
 ## Bateria do controle
 
-O nível aparece no canto da tela inicial e no topo do menu (Start ou L3 + R3). Com 20% e com 10%, um aviso aparece no canto com um som curto, inclusive por cima do jogo. Quando o controle não informa a bateria ao SDL (caso dos controles do Xbox por Bluetooth), o Sofa lê a mesma porcentagem que o Windows mostra em Configurações → Bluetooth. Sem nenhuma leitura, o ícone aparece como "Sem leitura". Para testar o aviso, escreva um número em `%APPDATA%\Sofa\fake-battery.txt` (relido a cada 30 s, inclusive com um jogo aberto). Ao apagar o arquivo, a bateria real volta em até 30 s.
+O nível aparece no canto da tela inicial e no topo do menu (Start ou L3 + R3). Com 20% e com 10%, um aviso aparece no canto com um som curto, inclusive por cima do jogo. Quando o controle não informa a bateria ao SDL (caso dos controles do Xbox por Bluetooth), o Sofa lê a mesma porcentagem que o Windows mostra em Configurações → Bluetooth. Com vários controles pareados, vale a do que está em uso; ao conectar, o valor certo pode levar alguns segundos. Sem nenhuma leitura, o ícone aparece como "Sem leitura". Para testar o aviso, escreva um número em `%APPDATA%\Sofa\fake-battery.txt` (relido a cada 30 s, inclusive com um jogo aberto). Ao apagar o arquivo, a bateria real volta em até 30 s.
 
 ## Instalar e atualizar
 

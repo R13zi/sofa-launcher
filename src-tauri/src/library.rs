@@ -23,6 +23,17 @@ pub struct Meta {
     pub borderless: bool,
 }
 
+/// Jogo que o usuário prendeu num lugar do Início. A interface confere se o lugar ainda vale.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HomePin {
+    pub id: String,
+    pub page: u8,
+    pub col: u8,
+    pub row: u8,
+    pub w: u8,
+    pub h: u8,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Store {
@@ -39,6 +50,15 @@ pub struct Store {
     pub emulators: Vec<Emulator>,
     pub manual: Vec<ManualGame>,
     pub meta: HashMap<String, Meta>,
+    #[serde(deserialize_with = "readable_pins")]
+    pub home_pins: Vec<HomePin>,
+}
+
+/// Um fixado ilegível é ignorado, em vez de invalidar o arquivo inteiro com favoritos e horas.
+fn readable_pins<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Vec<HomePin>, D::Error> {
+    let value = serde_json::Value::deserialize(source)?;
+    let list = value.as_array().cloned().unwrap_or_default();
+    Ok(list.into_iter().filter_map(|pin| serde_json::from_value(pin).ok()).collect())
 }
 
 #[derive(Serialize)]
@@ -225,8 +245,10 @@ mod tests {
         let path = dir.join("data.json");
         let mut store = Store::default();
         store.meta.insert("steam:70".into(), Meta { favorite: true, playtime_secs: 90, ..Default::default() });
+        store.home_pins.push(HomePin { id: "steam:70".into(), page: 1, col: 3, row: 2, w: 2, h: 1 });
         save_to(&store, &path).unwrap();
         let back = load_from(&path);
+        assert_eq!(back.home_pins, store.home_pins);
         assert!(back.meta["steam:70"].favorite);
         assert_eq!(back.meta["steam:70"].playtime_secs, 90);
         assert!(!path.with_extension("json.tmp").exists());
@@ -273,6 +295,20 @@ mod tests {
         let view = store.view(&sem_banner, None, None);
         assert_eq!(view.hero, None, "sem banner, a interface usa a capa desfocada");
         assert_eq!(view.art.as_deref(), Some("capa-steam.jpg"));
+    }
+
+    #[test]
+    fn fixado_ilegivel_nao_apaga_o_resto() {
+        let good = r#"{ "id": "steam:70", "page": 0, "col": 1, "row": 1, "w": 1, "h": 1 }"#;
+        let read = |pins: String| -> Store {
+            serde_json::from_str(&format!(r#"{{ "initialized": true, "meta": {{ "steam:70": {{ "favorite": true }} }}, "home_pins": {pins} }}"#)).unwrap()
+        };
+        for (pins, kept) in [(format!(r#"[{{ "id": "x", "page": -1 }}, 7, {good}]"#), 1), ("null".into(), 0), (r#""?""#.into(), 0)] {
+            let store = read(pins);
+            assert!(store.initialized && store.meta["steam:70"].favorite);
+            assert_eq!(store.home_pins.len(), kept);
+        }
+        assert!(serde_json::from_str::<Store>("{}").unwrap().home_pins.is_empty());
     }
 
     #[test]

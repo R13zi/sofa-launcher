@@ -51,26 +51,79 @@ pub fn looks_like_gamepad(name: &str) -> bool {
     ["controller", "gamepad", "dualsense", "dualshock", "joy-con", "xbox"].iter().any(|k| name.contains(k))
 }
 
-/// Bateria de um controle Bluetooth, lida das propriedades do dispositivo no Windows (a mesma
-/// porcentagem que aparece em Configurações → Bluetooth). Serve para controles, como os do Xbox,
-/// em que o SDL não informa a bateria.
-pub fn bluetooth_gamepad_percent() -> Option<u8> {
+/// Fabricante, produto e versão do firmware: distinguem dois controles pareados no mesmo PC.
+pub type Model = (u16, u16, u16);
+
+/// Um controle pareado por Bluetooth, ligado ou não.
+#[derive(Clone, Copy, Debug)]
+pub struct Paired {
+    pub connected: bool,
+    pub percent: Option<u8>,
+    pub model: Option<Model>,
+}
+
+/// Os 12 dígitos do endereço Bluetooth que seguem `marker` no identificador do dispositivo.
+fn address_after<'a>(id: &'a str, marker: &str) -> Option<&'a str> {
+    let rest = &id[id.find(marker)? + marker.len()..];
+    rest.get(..12).filter(|a| a.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Endereço e modelo num serviço do controle: `BTHLEDEVICE\{…}_DEV_VID&02045E_PID&0B13_REV&0509_<endereço>\…`.
+pub fn service_model(id: &str) -> Option<(&str, Model)> {
+    let field = |marker: &str, skip: usize| {
+        let start = id.find(marker)? + marker.len() + skip;
+        u16::from_str_radix(id.get(start..start + 4)?, 16).ok()
+    };
+    // O VID traz antes dois dígitos que dizem quem o registrou.
+    let model = (field("VID&", 2)?, field("PID&", 0)?, field("REV&", 0)?);
+    let revision = id.find("REV&")?;
+    Some((address_after(&id[revision + 8..], "_")?, model))
+}
+
+/// Bateria do controle em uso, entre os pareados. O Windows guarda a última leitura também dos
+/// desligados, então só valem os ligados: de preferência o do mesmo modelo e firmware. Entre dois
+/// iguais não há como saber qual é, e vale a menor, para o aviso não chegar tarde.
+pub fn percent_in_use(pads: &[Paired], in_use: Model) -> Option<u8> {
+    let affinity = |pad: &Paired| match pad.model {
+        Some(model) if model == in_use => 2,
+        Some((vendor, product, _)) if (vendor, product) == (in_use.0, in_use.1) => 1,
+        _ => 0,
+    };
+    let connected = || pads.iter().filter(|p| p.connected);
+    let best = connected().map(affinity).max()?;
+    connected().filter(|p| affinity(p) == best).filter_map(|p| p.percent).min()
+}
+
+/// Controles pareados por Bluetooth, com a mesma porcentagem que o Windows mostra em
+/// Configurações → Bluetooth. Serve para controles, como os do Xbox, em que o SDL não informa a bateria.
+pub fn paired_gamepads() -> Vec<Paired> {
     use windows::core::GUID;
     use windows::Win32::Devices::DeviceAndDriverInstallation::*;
     use windows::Win32::Devices::Properties::{DEVPKEY_Device_FriendlyName, DEVPROPTYPE};
     use windows::Win32::Foundation::DEVPROPKEY;
 
     const BATTERY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5), pid: 2 };
+    const CONNECTED: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x83da6326_97a6_4088_9453_a1923f573b29), pid: 15 };
+
+    let mut pads: Vec<(String, Paired)> = vec![];
+    let mut models: Vec<(String, Model)> = vec![];
     unsafe {
-        let set = SetupDiGetClassDevsW(Some(&GUID_DEVCLASS_BLUETOOTH), None, None, DIGCF_PRESENT).ok()?;
-        let mut found = None;
-        let mut index = 0;
-        loop {
+        let Ok(set) = SetupDiGetClassDevsW(Some(&GUID_DEVCLASS_BLUETOOTH), None, None, DIGCF_PRESENT) else { return vec![] };
+        for index in 0.. {
             let mut data = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
             if SetupDiEnumDeviceInfo(set, index, &mut data).is_err() {
                 break;
             }
-            index += 1;
+            let mut id_buf = [0u16; 512];
+            if SetupDiGetDeviceInstanceIdW(set, &data, Some(&mut id_buf), None).is_err() {
+                continue;
+            }
+            let length = id_buf.iter().position(|&c| c == 0).unwrap_or(id_buf.len());
+            let id = String::from_utf16_lossy(&id_buf[..length]).to_uppercase();
+            if let Some((address, model)) = service_model(&id) {
+                models.push((address.to_string(), model));
+                continue;
+            }
             let mut kind = DEVPROPTYPE::default();
             let mut name_buf = [0u8; 512];
             let mut size = 0u32;
@@ -78,19 +131,26 @@ pub fn bluetooth_gamepad_percent() -> Option<u8> {
                 continue;
             }
             let units: Vec<u16> = name_buf[..size as usize].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            let name = String::from_utf16_lossy(&units).trim_end_matches('\0').to_string();
-            if !looks_like_gamepad(&name) {
+            if !looks_like_gamepad(String::from_utf16_lossy(&units).trim_end_matches('\0')) {
                 continue;
             }
-            let mut value = [0u8; 1];
-            if SetupDiGetDevicePropertyW(set, &data, &BATTERY, &mut kind, Some(&mut value), None, 0).is_ok() && value[0] <= 100 {
-                found = Some(value[0]);
-                break;
-            }
+            let mut byte = |key: &DEVPROPKEY| {
+                let mut value = [0u8; 1];
+                SetupDiGetDevicePropertyW(set, &data, key, &mut kind, Some(&mut value), None, 0).is_ok().then_some(value[0])
+            };
+            let pad = Paired {
+                // Sem a informação, conta como ligado.
+                connected: byte(&CONNECTED) != Some(0),
+                percent: byte(&BATTERY).filter(|p| *p <= 100),
+                model: None,
+            };
+            pads.push((address_after(&id, "\\DEV_").unwrap_or_default().to_string(), pad));
         }
         let _ = SetupDiDestroyDeviceInfoList(set);
-        found
     }
+    pads.into_iter()
+        .map(|(address, pad)| Paired { model: models.iter().find(|(a, _)| *a == address).map(|(_, m)| *m), ..pad })
+        .collect()
 }
 
 /// Decide se avisa agora. `warned` guarda o limiar já avisado, para cada um aparecer uma vez só.
@@ -109,8 +169,9 @@ pub fn next_alert(warned: u8, battery: Option<Battery>) -> (Option<u8>, u8) {
     (None, warned)
 }
 
-/// Guarda e envia o valor novo quando ele muda; avisa quando a bateria fica baixa.
-pub fn update(app: &AppHandle, battery: Option<Battery>, warned: &mut u8) {
+/// Guarda e envia o valor novo quando ele muda; avisa quando a bateria fica baixa. `warned` é o do
+/// controle em uso; sem ele, só atualiza a tela.
+pub fn update(app: &AppHandle, battery: Option<Battery>, warned: Option<&mut u8>) {
     let changed = {
         let mut current = CURRENT.lock().unwrap();
         let changed = *current != battery;
@@ -120,6 +181,7 @@ pub fn update(app: &AppHandle, battery: Option<Battery>, warned: &mut u8) {
     if changed {
         let _ = app.emit("battery", battery);
     }
+    let Some(warned) = warned else { return };
     let (alert, next) = next_alert(*warned, battery);
     *warned = next;
     if alert.is_some() {
@@ -245,7 +307,53 @@ mod tests {
     #[test]
     #[ignore]
     fn bluetooth_real() {
-        println!("BLUETOOTH {:?}", bluetooth_gamepad_percent());
+        let start = std::time::Instant::now();
+        let pads = paired_gamepads();
+        println!("LEITURA EM {:?}", start.elapsed());
+        for pad in pads {
+            println!("PAREADO {pad:x?} ({:?}%)", pad.percent);
+        }
+    }
+
+    const OLD: Model = (0x045e, 0x0b13, 0x0515);
+    const NEW: Model = (0x045e, 0x0b13, 0x0509);
+
+    const fn paired(connected: bool, percent: Option<u8>, model: Option<Model>) -> Paired {
+        Paired { connected, percent, model }
+    }
+
+    #[test]
+    fn ignora_a_leitura_antiga_de_um_controle_desligado() {
+        let pads = [paired(false, Some(80), Some(OLD)), paired(true, Some(94), Some(NEW))];
+        assert_eq!(percent_in_use(&pads, NEW), Some(94));
+        assert_eq!(percent_in_use(&pads[..1], NEW), None);
+        assert_eq!(percent_in_use(&pads[..1], OLD), None);
+        assert_eq!(percent_in_use(&[], NEW), None);
+    }
+
+    #[test]
+    fn com_dois_ligados_vale_o_que_esta_em_uso() {
+        let pads = [paired(true, Some(80), Some(OLD)), paired(true, Some(94), Some(NEW))];
+        assert_eq!(percent_in_use(&pads, OLD), Some(80));
+        assert_eq!(percent_in_use(&pads, NEW), Some(94));
+        // Firmware desconhecido: não dá para separar os dois.
+        assert_eq!(percent_in_use(&pads, (0x045e, 0x0b13, 0)), Some(80));
+        // O controle em uso ainda não informou: a bateria do outro não serve.
+        let waiting = [pads[0], paired(true, None, Some(NEW))];
+        assert_eq!(percent_in_use(&waiting, NEW), None);
+        // Sem o modelo na lista, vale o que estiver ligado.
+        assert_eq!(percent_in_use(&[paired(true, Some(50), None)], NEW), Some(50));
+    }
+
+    #[test]
+    fn le_o_modelo_no_identificador() {
+        let service = r"BTHLEDEVICE\{0000180F-0000-1000-8000-00805F9B34FB}_DEV_VID&02045E_PID&0B13_REV&0509_AABBCCDDEEFF\8&CCDC8F2&3&0012";
+        assert_eq!(service_model(service), Some(("AABBCCDDEEFF", NEW)));
+        let device = r"BTHLE\DEV_AABBCCDDEEFF\7&B3394D5&0&AABBCCDDEEFF";
+        assert_eq!(address_after(device, r"\DEV_"), Some("AABBCCDDEEFF"));
+        for other in [device, r"BTH\MS_BTHLE\6&17F7602&0&3", r"BTHENUM\{0000110E-0000-1000-8000-00805F9B34FB}_VID&0001000A_PID&0161\7&33B348", "_REV&05"] {
+            assert_eq!(service_model(other), None, "{other}");
+        }
     }
 
     #[test]

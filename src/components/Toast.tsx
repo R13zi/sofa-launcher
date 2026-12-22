@@ -6,6 +6,31 @@ type ToastData = { id: number } & ({ kind: "battery"; percent: number } | { kind
 type ToastContent = { kind: "battery"; percent: number } | { kind: "download"; title: string };
 
 const TOAST_MS = 6000;
+const NOTICE_MS = 2600;
+let pushNotice: ((text: string) => void) | null = null;
+
+/** Resposta curta a um comando, sobre as abas, para não cobrir os blocos. */
+export function showNotice(text: string): void {
+  pushNotice?.(text);
+}
+
+function NoticeHost() {
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  useEffect(() => {
+    let id = 0;
+    pushNotice = (text) => setNotice({ id: ++id, text });
+    return () => {
+      pushNotice = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice?.id]);
+  return notice && <div class="notice" key={notice.id} role="status">{notice.text}</div>;
+}
+
 let push: ((toast: ToastContent) => void) | null = null;
 
 /** Aviso de bateria baixa no canto, sem bloquear a tela nem tirar o foco. */
@@ -55,10 +80,14 @@ export function ToastHost() {
     const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast?.id]);
-  if (!toast) return null;
   return (
-    <div class="toast-host" key={toast.id}>
-      {toast.kind === "battery" ? <BatteryToastCard percent={toast.percent} /> : <DownloadToastCard title={toast.title} />}
-    </div>
+    <>
+      <NoticeHost />
+      {toast && (
+        <div class="toast-host" key={toast.id}>
+          {toast.kind === "battery" ? <BatteryToastCard percent={toast.percent} /> : <DownloadToastCard title={toast.title} />}
+        </div>
+      )}
+    </>
   );
 }

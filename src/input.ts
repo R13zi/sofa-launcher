@@ -106,7 +106,10 @@ function startPcInput(): void {
 
   window.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    dispatchAction("back");
+    // Num bloco do Início ou das abas, o botão direito é o X; no resto, voltar.
+    const tile = (e.target as Element).closest?.<HTMLButtonElement>("[data-layer] button[data-tile]");
+    tile?.focus({ preventScroll: true });
+    dispatchAction(tile ? "x" : "back");
   });
 }
 
